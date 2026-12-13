@@ -1,0 +1,2886 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Последний Рубеж — 2D Zombie Base Defense</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    * {
+      box-sizing: border-box;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background-color: #05070a;
+      font-family: 'Courier New', Courier, monospace;
+      color: #e2e8f0;
+    }
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      image-rendering: -moz-crisp-edges;
+      image-rendering: -webkit-crisp-edges;
+      image-rendering: pixelated;
+      image-rendering: crisp-edges;
+      cursor: crosshair;
+    }
+    .pixel-panel {
+      background: rgba(9, 13, 22, 0.88);
+      border: 2px solid #334155;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.75);
+      backdrop-filter: blur(4px);
+    }
+    .pixel-btn {
+      background: #1e293b;
+      border: 1px solid #475569;
+      transition: all 0.12s ease;
+    }
+    .pixel-btn:hover:not(:disabled) {
+      background: #334155;
+      border-color: #f59e0b;
+      transform: translateY(-1px);
+    }
+    .pixel-btn:active:not(:disabled) {
+      transform: translateY(1px);
+    }
+    .pixel-btn:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+    .hud-shadow {
+      text-shadow: 1px 1px 0 #05070a, -1px -1px 0 #05070a, 1px -1px 0 #05070a, -1px 1px 0 #05070a, 0 2px 4px rgba(0,0,0,0.9);
+    }
+  </style>
+</head>
+<body>
+  <canvas id="gameCanvas"></canvas>
+
+  <!-- Crisp High-DPI Overlay Layer for World Prompts & Floating Texts -->
+  <div id="worldUiLayer" class="fixed inset-0 pointer-events-none overflow-hidden z-[5]">
+    <div id="contextPromptEl" class="hidden absolute -translate-x-1/2 -translate-y-full px-2.5 py-1 rounded bg-slate-950/90 border border-amber-500/70 text-[11px] font-bold tracking-wider uppercase hud-shadow whitespace-nowrap shadow-lg"></div>
+    <div id="floatingTextsContainer"></div>
+  </div>
+
+  <!-- Minimalist Top HUD -->
+  <div class="fixed top-3 left-3 right-3 flex items-start justify-between pointer-events-none z-10">
+    <!-- Left: Player HP, Hunger & Resources -->
+    <div class="flex flex-col gap-1.5">
+      <div class="flex items-center gap-2">
+        <div class="w-32 h-3 bg-slate-950/90 border border-slate-700/80 rounded-sm overflow-hidden relative">
+          <div id="hpBar" class="h-full bg-red-600 transition-all duration-150" style="width: 100%"></div>
+          <span id="hpText" class="absolute inset-0 flex items-center justify-center text-[10px] font-bold text-white hud-shadow">100 / 100</span>
+        </div>
+        <div class="w-28 h-3 bg-slate-950/90 border border-slate-700/80 rounded-sm overflow-hidden relative">
+          <div id="hungerBar" class="h-full bg-amber-500 transition-all duration-150" style="width: 100%"></div>
+          <span id="hungerText" class="absolute inset-0 flex items-center justify-center text-[10px] font-bold text-white hud-shadow">СЫТОСТЬ 100%</span>
+        </div>
+        <div class="text-xs font-bold text-amber-400 hud-shadow bg-slate-950/60 px-2 py-0.5 rounded border border-slate-800/70">
+          БАЗА УР.<span id="baseLvlText">1</span>
+        </div>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2.5 text-xs font-bold hud-shadow bg-slate-950/65 px-2.5 py-1 rounded border border-slate-800/60 pointer-events-auto">
+        <span class="text-amber-500">ДЕР: <span id="woodText" class="text-slate-100">15</span></span>
+        <span class="text-slate-400">КАМ: <span id="stoneText" class="text-slate-100">5</span></span>
+        <span class="text-yellow-400">ЛОМ: <span id="scrapText" class="text-slate-100">20</span></span>
+        <span class="text-cyan-400">РЫБА: <span id="rawFishText" class="text-slate-100">0</span></span>
+        <button id="eatFoodBtn" onclick="eatCookedFish()" class="px-1.5 py-0.5 rounded bg-emerald-950/90 border border-emerald-600/70 text-emerald-300 hover:bg-emerald-800/80 transition text-[11px]" title="Съесть жареную рыбу [F]">
+          ЕДА: <span id="cookedFishText" class="text-white">1</span> [F]
+        </button>
+      </div>
+    </div>
+
+    <!-- Center: Day/Night Phase & Timer -->
+    <div class="flex flex-col items-center">
+      <div id="phaseBadge" class="text-xs sm:text-sm font-bold tracking-wider uppercase px-3 py-1 rounded bg-slate-950/70 border border-slate-700/70 text-amber-300 hud-shadow">
+        ДЕНЬ 1 • 00:45
+      </div>
+      <div id="waveSubText" class="text-[10px] text-slate-300 mt-0.5 hud-shadow">
+        БОЛОТО И ЛЕС СЛЕВА • БАЗА В ЦЕНТРЕ • ФРОНТ СПРАВА
+      </div>
+    </div>
+
+    <!-- Right: Weapon, Ammo, Coop & Audio -->
+    <div class="flex flex-col items-end gap-1.5 pointer-events-auto">
+      <div class="flex items-center gap-1.5">
+        <button id="coopMenuBtn" onclick="openCoopModal()" class="pixel-btn px-2.5 py-1 rounded text-xs font-bold text-emerald-400">
+          КООП <span id="coopBadgeCount" class="text-slate-300">(1)</span>
+        </button>
+        <button id="baseMenuBtn" class="pixel-btn px-2.5 py-1 rounded text-xs font-bold text-amber-300">
+          [E] ВЕРСТАК
+        </button>
+        <button id="muteBtn" class="pixel-btn px-2.5 py-1 rounded text-xs font-bold text-slate-300">
+          ЗВУК: ВКЛ
+        </button>
+      </div>
+      <div class="flex items-center gap-2 text-xs font-bold hud-shadow bg-slate-950/60 px-2.5 py-1 rounded border border-slate-800/60 pointer-events-none">
+        <span id="weaponNameText" class="text-amber-400">ПИСТОЛЕТ</span>
+        <span class="text-slate-500">|</span>
+        <span id="ammoText" class="text-slate-100">12 / ∞</span>
+        <span class="text-slate-500">|</span>
+        <span class="text-emerald-400">ГРАНАТЫ: <span id="grenadeText">2</span></span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Bottom Weapon Hotbar -->
+  <div class="fixed bottom-3 left-1/2 -translate-x-1/2 flex items-center gap-1.5 z-10 pointer-events-auto">
+    <div id="weaponBar" class="flex items-center gap-1.5 bg-slate-950/75 p-1 rounded border border-slate-800/80"></div>
+  </div>
+
+  <!-- Base Workbench Modal -->
+  <div id="baseModal" class="fixed inset-0 bg-black/75 hidden items-center justify-center z-30 p-3">
+    <div class="pixel-panel w-full max-w-2xl rounded-lg p-4 sm:p-5 max-h-[90vh] overflow-y-auto">
+      <div class="flex items-center justify-between border-b border-slate-700 pb-3 mb-4">
+        <div>
+          <h2 class="text-base sm:text-lg font-bold text-amber-400 tracking-wide">ВЕРСТАК И УКРЕПЛЕНИЯ БАЗЫ</h2>
+          <p class="text-xs text-slate-400">Улучшайте бревенчатую избу, частокол, турели и арсенал</p>
+        </div>
+        <button onclick="closeBaseModal()" class="pixel-btn px-3 py-1.5 rounded text-xs font-bold text-slate-200">
+          [ESC] ЗАКРЫТЬ
+        </button>
+      </div>
+
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3" id="upgradeGrid"></div>
+    </div>
+  </div>
+
+  <!-- Multiplayer Coop Modal -->
+  <div id="coopModal" class="fixed inset-0 bg-black/75 hidden items-center justify-center z-30 p-3">
+    <div class="pixel-panel w-full max-w-md rounded-lg p-5">
+      <div class="flex items-center justify-between border-b border-slate-700 pb-3 mb-4">
+        <div>
+          <h2 class="text-base font-bold text-emerald-400 tracking-wide">СОВМЕСТНОЕ ВЫЖИВАНИЕ (КООП)</h2>
+          <p class="text-[11px] text-slate-400">Играйте с другом на одной базе в реальном времени</p>
+        </div>
+        <button onclick="closeCoopModal()" class="pixel-btn px-2.5 py-1 rounded text-xs font-bold text-slate-200">
+          [ESC]
+        </button>
+      </div>
+
+      <div class="space-y-3 text-xs">
+        <div class="bg-slate-900/90 border border-slate-700/80 rounded p-3">
+          <div class="text-slate-400 mb-1">Код вашей текущей комнаты (отправьте другу):</div>
+          <div class="flex items-center gap-2">
+            <input id="roomCodeDisplay" readonly class="w-full bg-slate-950 border border-slate-700 rounded px-2.5 py-1.5 font-bold text-amber-400 tracking-wider select-all" value="..." />
+            <button onclick="copyRoomCode()" class="pixel-btn px-3 py-1.5 rounded font-bold text-slate-200 whitespace-nowrap">
+              КОПИРОВАТЬ
+            </button>
+          </div>
+          <div id="copyStatusText" class="text-[10px] text-emerald-400 mt-1 hidden">Код скопирован!</div>
+        </div>
+
+        <div class="bg-slate-900/90 border border-slate-700/80 rounded p-3">
+          <div class="text-slate-400 mb-1">Или подключитесь к комнате друга:</div>
+          <div class="flex items-center gap-2">
+            <input id="joinRoomInput" placeholder="Вставьте код комнаты..." class="w-full bg-slate-950 border border-slate-700 rounded px-2.5 py-1.5 font-bold text-slate-100 uppercase tracking-wider" />
+            <button onclick="joinCoopRoom()" class="pixel-btn px-3 py-1.5 rounded font-bold text-emerald-400 whitespace-nowrap">
+              ВОЙТИ
+            </button>
+          </div>
+        </div>
+
+        <div class="bg-slate-900/60 border border-slate-800 rounded p-2.5 flex items-center justify-between">
+          <span class="text-slate-400">Статус сети:</span>
+          <span id="coopStatusText" class="font-bold text-emerald-400">Подключение...</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Game Over / Start Overlay -->
+  <div id="overlayModal" class="fixed inset-0 bg-black/85 flex items-center justify-center z-40 p-4">
+    <div class="pixel-panel max-w-md w-full rounded-lg p-6 text-center">
+      <div class="text-xs uppercase tracking-widest text-amber-500 font-bold mb-1">2D SURVIVAL DEFENSE</div>
+      <h1 id="overlayTitle" class="text-2xl font-bold text-slate-100 mb-2">ПОСЛЕДНИЙ РУБЕЖ</h1>
+      <p id="overlayDesc" class="text-xs sm:text-sm text-slate-300 leading-relaxed mb-5">
+        Рубите лес, ловите рыбу на болоте слева и жарьте её на костре. Укрепляйте базу и держите оборону от зомби!
+      </p>
+      <div class="grid grid-cols-2 gap-2 text-left text-[11px] text-slate-300 bg-slate-900/90 p-3 rounded border border-slate-800 mb-5">
+        <div><span class="text-amber-400 font-bold">A / D</span> — Движение</div>
+        <div><span class="text-amber-400 font-bold">W / Space</span> — Прыжок / На вышку</div>
+        <div><span class="text-amber-400 font-bold">E</span> — Добыча / Рыбалка / Костёр</div>
+        <div><span class="text-amber-400 font-bold">F</span> — Съесть жареную рыбу</div>
+        <div><span class="text-amber-400 font-bold">ЛКМ / ПКМ</span> — Огонь / Граната</div>
+        <div><span class="text-amber-400 font-bold">R / 1-5</span> — Перезарядка / Оружие</div>
+      </div>
+      <button id="startBtn" onclick="startGame()" class="w-full py-2.5 rounded bg-amber-600 hover:bg-amber-500 text-slate-950 font-bold text-sm tracking-wider transition">
+        НАЧАТЬ ВЫЖИВАНИЕ
+      </button>
+    </div>
+  </div>
+
+  <script>
+    // =========================================================================
+    // 1. REALISTIC PROCEDURAL FOLEY & WEAPON AUDIO ENGINE (Web Audio API)
+    // =========================================================================
+    class RealisticAudio {
+      constructor() {
+        this.ctx = null;
+        this.muted = false;
+        this.noiseBuffer = null;
+        this.ambienceGain = null;
+      }
+      init() {
+        if (!this.ctx) {
+          const AudioCtx = window.AudioContext || window.webkitAudioContext;
+          if (AudioCtx) {
+            this.ctx = new AudioCtx();
+            this.createNoiseBuffer();
+            this.startAmbience();
+          }
+        }
+        if (this.ctx && this.ctx.state === 'suspended') {
+          this.ctx.resume();
+        }
+        if (this.ambienceGain && this.ctx) {
+          this.ambienceGain.gain.setTargetAtTime(this.muted ? 0 : 0.032, this.ctx.currentTime, 0.1);
+        }
+      }
+      createNoiseBuffer() {
+        const len = this.ctx.sampleRate * 2;
+        this.noiseBuffer = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+        const data = this.noiseBuffer.getChannelData(0);
+        let b0 = 0, b1 = 0, b2 = 0;
+        for (let i = 0; i < len; i++) {
+          const white = Math.random() * 2 - 1;
+          b0 = 0.99765 * b0 + white * 0.099046;
+          b1 = 0.96300 * b1 + white * 0.2965164;
+          b2 = 0.57000 * b2 + white * 1.0526913;
+          data[i] = (b0 + b1 + b2 + white * 0.1848) * 0.22;
+        }
+      }
+      startAmbience() {
+        if (!this.ctx || !this.noiseBuffer) return;
+        try {
+          const src = this.ctx.createBufferSource();
+          src.buffer = this.noiseBuffer;
+          src.loop = true;
+
+          const filter = this.ctx.createBiquadFilter();
+          filter.type = 'bandpass';
+          filter.frequency.value = 260;
+          filter.Q.value = 1.5;
+
+          this.ambienceGain = this.ctx.createGain();
+          this.ambienceGain.gain.value = this.muted ? 0 : 0.032;
+
+          src.connect(filter);
+          filter.connect(this.ambienceGain);
+          this.ambienceGain.connect(this.ctx.destination);
+          src.start();
+        } catch (e) {}
+      }
+      playFilteredNoise(dur, vol, filterType, startFreq, endFreq, q = 1.0, delay = 0) {
+        if (this.muted || !this.ctx || !this.noiseBuffer) return;
+        try {
+          const t = this.ctx.currentTime + delay;
+          const src = this.ctx.createBufferSource();
+          src.buffer = this.noiseBuffer;
+          src.playbackRate.value = 0.85 + Math.random() * 0.3;
+
+          const filter = this.ctx.createBiquadFilter();
+          filter.type = filterType;
+          filter.Q.value = q;
+          filter.frequency.setValueAtTime(startFreq, t);
+          if (endFreq) filter.frequency.exponentialRampToValueAtTime(Math.max(30, endFreq), t + dur);
+
+          const gain = this.ctx.createGain();
+          gain.gain.setValueAtTime(0.001, t);
+          gain.gain.linearRampToValueAtTime(vol, t + 0.006);
+          gain.gain.exponentialRampToValueAtTime(0.001, t + dur);
+
+          src.connect(filter);
+          filter.connect(gain);
+          gain.connect(this.ctx.destination);
+          src.start(t, Math.random() * 1.0, dur + 0.05);
+        } catch (e) {}
+      }
+      playPunch(startFreq, endFreq, dur, vol, type = 'sine', delay = 0) {
+        if (this.muted || !this.ctx) return;
+        try {
+          const t = this.ctx.currentTime + delay;
+          const osc = this.ctx.createOscillator();
+          const gain = this.ctx.createGain();
+          osc.type = type;
+          osc.frequency.setValueAtTime(startFreq, t);
+          osc.frequency.exponentialRampToValueAtTime(Math.max(20, endFreq), t + dur);
+
+          gain.gain.setValueAtTime(vol, t);
+          gain.gain.exponentialRampToValueAtTime(0.001, t + dur);
+
+          osc.connect(gain);
+          gain.connect(this.ctx.destination);
+          osc.start(t);
+          osc.stop(t + dur);
+        } catch (e) {}
+      }
+      shoot(wId) {
+        if (wId === 'pistol') {
+          this.playPunch(190, 42, 0.09, 0.24, 'sine');
+          this.playFilteredNoise(0.11, 0.32, 'bandpass', 1800, 450, 0.9);
+          this.playFilteredNoise(0.24, 0.09, 'lowpass', 600, 180, 0.7, 0.03);
+        } else if (wId === 'shotgun') {
+          this.playPunch(140, 28, 0.18, 0.36, 'triangle');
+          this.playFilteredNoise(0.26, 0.45, 'lowpass', 2400, 220, 0.6);
+          this.playFilteredNoise(0.42, 0.14, 'lowpass', 520, 120, 0.8, 0.04);
+        } else if (wId === 'rifle') {
+          this.playPunch(220, 48, 0.07, 0.22, 'sine');
+          this.playFilteredNoise(0.09, 0.34, 'highpass', 1100, 400, 0.8);
+          this.playFilteredNoise(0.18, 0.08, 'lowpass', 700, 200, 0.7, 0.02);
+        } else if (wId === 'flame') {
+          this.playFilteredNoise(0.15, 0.18, 'bandpass', 480, 260, 1.8);
+        } else if (wId === 'railgun') {
+          this.playPunch(1200, 55, 0.24, 0.22, 'sawtooth');
+          this.playFilteredNoise(0.25, 0.32, 'bandpass', 3200, 300, 1.4);
+        }
+      }
+      reload() {
+        this.playFilteredNoise(0.045, 0.16, 'bandpass', 2800, 1900, 3.0, 0);
+        this.playFilteredNoise(0.06, 0.20, 'bandpass', 3400, 2200, 2.5, 0.16);
+        this.playPunch(420, 180, 0.04, 0.10, 'triangle', 0.16);
+      }
+      chop() {
+        this.playPunch(125, 38, 0.11, 0.28, 'sine');
+        this.playFilteredNoise(0.09, 0.24, 'bandpass', 750, 240, 1.5);
+      }
+      mine() {
+        this.playPunch(2150, 1680, 0.08, 0.11, 'sine');
+        this.playPunch(3100, 2400, 0.06, 0.07, 'triangle');
+        this.playFilteredNoise(0.11, 0.18, 'bandpass', 1600, 500, 1.2, 0.02);
+      }
+      explosion() {
+        this.playPunch(95, 18, 0.55, 0.45, 'sine');
+        this.playFilteredNoise(0.65, 0.48, 'lowpass', 950, 90, 0.7);
+      }
+      zombieHit() {
+        this.playPunch(115, 52, 0.09, 0.16, 'triangle');
+        this.playFilteredNoise(0.07, 0.14, 'lowpass', 650, 220, 1.2);
+      }
+      build() {
+        this.playPunch(180, 55, 0.07, 0.22, 'triangle', 0);
+        this.playFilteredNoise(0.05, 0.18, 'bandpass', 1200, 500, 1.8, 0);
+        this.playPunch(195, 60, 0.07, 0.22, 'triangle', 0.14);
+        this.playFilteredNoise(0.05, 0.18, 'bandpass', 1300, 550, 1.8, 0.14);
+      }
+      splash() {
+        this.playPunch(280, 95, 0.14, 0.18, 'sine');
+        this.playFilteredNoise(0.22, 0.24, 'bandpass', 1100, 380, 1.4);
+      }
+      sizzle() {
+        this.playFilteredNoise(0.35, 0.16, 'highpass', 2400, 1600, 1.2);
+      }
+      eat() {
+        this.playFilteredNoise(0.08, 0.15, 'bandpass', 900, 400, 2.0, 0);
+        this.playFilteredNoise(0.08, 0.15, 'bandpass', 1100, 450, 2.0, 0.12);
+      }
+    }
+
+    const audio = new RealisticAudio();
+
+    // =========================================================================
+    // 2. CANVAS, VIEWPORT & WORLD CONFIGURATION
+    // =========================================================================
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+
+    let viewW = 640;
+    let viewH = 360;
+    let baseScale = 2.6;
+    let currentZoom = 2.6;
+
+    const WORLD = {
+      leftLimit: -960,
+      swampStart: -660,
+      swampEnd: -940,
+      campfireX: -22,
+      baseX: 12,
+      wallX: 165,
+      turretX: 132,
+      rightLimit: 880,
+      groundY: 245
+    };
+
+    function resizeCanvas() {
+      const w = window.innerWidth;
+      const h = window.innerHeight;
+      baseScale = Math.max(2.15, Math.min(3.4, h / 320));
+      currentZoom = baseScale;
+      viewW = Math.ceil(w / currentZoom);
+      viewH = Math.ceil(h / currentZoom);
+      canvas.width = viewW;
+      canvas.height = viewH;
+      WORLD.groundY = Math.round(viewH * 0.68);
+      ctx.imageSmoothingEnabled = false;
+    }
+
+    window.addEventListener('resize', resizeCanvas);
+    resizeCanvas();
+
+    // =========================================================================
+    // 3. GAME STATE & WEAPONS
+    // =========================================================================
+    const state = {
+      running: false,
+      gameOver: false,
+      modalOpen: false,
+      time: 0,
+      day: 1,
+      isNight: false,
+      phaseTimer: 45,
+      dayDuration: 45,
+      nightDuration: 42,
+
+      wood: 15,
+      stone: 5,
+      scrap: 20,
+      rawFish: 0,
+      cookedFish: 1,
+
+      baseLevel: 1,
+      baseHp: 200,
+      baseMaxHp: 200,
+      wallLevel: 1,
+      wallHp: 120,
+      wallMaxHp: 120,
+      turretLevel: 0,
+      turretCooldown: 0,
+      workersCount: 0,
+
+      fishing: {
+        active: false,
+        timer: 0,
+        biteReady: false,
+        biteWindow: 0,
+        bobberX: 0
+      },
+
+      cameraX: -120,
+      shake: 0,
+      forestDepth: 0,
+
+      player: {
+        x: 40,
+        y: 0,
+        vx: 0,
+        vy: 0,
+        onGround: true,
+        onTower: false,
+        facing: 1,
+        aimAngle: 0,
+        hp: 100,
+        maxHp: 100,
+        hunger: 100,
+        maxHunger: 100,
+        speed: 96,
+        walkAnim: 0,
+        recoilOffset: 0,
+        hurtFlash: 0,
+        fireCooldown: 0,
+        reloading: false,
+        reloadTimer: 0,
+        weaponIdx: 0,
+        grenades: 2
+      },
+
+      weapons: [
+        { id: 'pistol', name: 'ПИСТОЛЕТ', unlocked: true, dmg: 22, rate: 0.28, mag: 12, maxMag: 12, reserve: Infinity, reloadTime: 1.0, spread: 0.04, speed: 460, pellets: 1, color: '#fbbf24' },
+        { id: 'shotgun', name: 'ДРОБОВИК', unlocked: false, costScrap: 35, costWood: 15, dmg: 16, rate: 0.72, mag: 6, maxMag: 6, reserve: 36, reloadTime: 1.4, spread: 0.22, speed: 410, pellets: 6, color: '#f97316' },
+        { id: 'rifle', name: 'АВТОМАТ', unlocked: false, costScrap: 60, costStone: 15, dmg: 18, rate: 0.11, mag: 30, maxMag: 30, reserve: 120, reloadTime: 1.3, spread: 0.07, speed: 520, pellets: 1, color: '#38bdf8' },
+        { id: 'flame', name: 'ОГНЕМЁТ', unlocked: false, costScrap: 95, costStone: 25, dmg: 9, rate: 0.06, mag: 80, maxMag: 80, reserve: 240, reloadTime: 1.6, spread: 0.18, speed: 240, pellets: 2, color: '#ef4444' },
+        { id: 'railgun', name: 'РЕЛЬСОТРОН', unlocked: false, costScrap: 150, costStone: 40, dmg: 145, rate: 1.1, mag: 4, maxMag: 4, reserve: 20, reloadTime: 1.8, spread: 0.01, speed: 780, pellets: 1, color: '#a855f7' }
+      ],
+
+      trees: [],
+      rocks: [],
+      workers: [],
+      zombies: [],
+      bullets: [],
+      enemyProjectiles: [],
+      grenades: [],
+      particles: [],
+      smokeParticles: [],
+      floatingTexts: [],
+      grassBlades: [],
+      bgTrees: [],
+      wastelandProps: [],
+      stars: [],
+      clouds: [],
+      fireflies: [],
+      reeds: [],
+      remotePlayers: {},
+      spawnQueue: [],
+      spawnTimer: 0
+    };
+
+    const keys = {};
+    const mouse = { x: 0, y: 0, down: false };
+
+    const contextPromptEl = document.getElementById('contextPromptEl');
+    const floatingTextsContainer = document.getElementById('floatingTextsContainer');
+
+    function initWorldEntities() {
+      state.trees = [];
+      state.rocks = [];
+      state.workers = [];
+      state.zombies = [];
+      state.bullets = [];
+      state.enemyProjectiles = [];
+      state.grenades = [];
+      state.particles = [];
+      state.smokeParticles = [];
+      state.floatingTexts = [];
+      if (floatingTextsContainer) floatingTextsContainer.innerHTML = '';
+      if (contextPromptEl) contextPromptEl.classList.add('hidden');
+      state.spawnQueue = [];
+
+      const p = state.player;
+      p.x = 40;
+      p.y = 0;
+      p.vx = 0;
+      p.vy = 0;
+      p.onGround = true;
+      p.onTower = false;
+      p.hp = 100;
+      p.maxHp = 100;
+      p.hunger = 100;
+      p.maxHunger = 100;
+      p.weaponIdx = 0;
+      p.grenades = 2;
+      p.reloading = false;
+      state.fishing.active = false;
+      state.fishing.biteReady = false;
+
+      state.weapons.forEach((w, idx) => {
+        w.unlocked = idx === 0;
+        w.mag = w.maxMag;
+        if (idx === 1) w.reserve = 36;
+        if (idx === 2) w.reserve = 120;
+        if (idx === 3) w.reserve = 240;
+        if (idx === 4) w.reserve = 20;
+      });
+
+      for (let x = -120; x >= WORLD.swampStart + 45; x -= 66 + Math.random() * 40) {
+        state.trees.push({
+          x: Math.round(x),
+          hp: 4,
+          maxHp: 4,
+          chopped: false,
+          regrowTimer: 0,
+          variant: Math.floor(Math.random() * 3),
+          shake: 0
+        });
+      }
+
+      const rockPositions = [-195, -340, -490, -610];
+      rockPositions.forEach((rx, idx) => {
+        state.rocks.push({
+          x: rx,
+          hp: 5,
+          maxHp: 5,
+          mined: false,
+          regrowTimer: 0,
+          variant: idx % 2,
+          shake: 0
+        });
+      });
+
+      state.grassBlades = [];
+      for (let x = WORLD.leftLimit; x <= WORLD.rightLimit; x += 6) {
+        if (x < WORLD.swampStart - 10 && x > WORLD.swampEnd + 10) continue;
+        state.grassBlades.push({
+          x,
+          h: 2 + Math.floor(Math.random() * 4),
+          phase: Math.random() * Math.PI * 2,
+          tint: x > 200 ? '#3f3226' : (Math.random() > 0.5 ? '#1e3a2f' : '#142921')
+        });
+      }
+
+      state.bgTrees = [];
+      for (let x = WORLD.leftLimit - 100; x <= 260; x += 34 + Math.random() * 26) {
+        state.bgTrees.push({
+          x,
+          h: 65 + Math.random() * 45,
+          w: 22 + Math.random() * 14,
+          layer: Math.random() > 0.5 ? 0 : 1
+        });
+      }
+
+      // Rich wasteland props on the right side so it never feels empty
+      state.wastelandProps = [
+        { x: 225, type: 'barrels' },
+        { x: 295, type: 'sign' },
+        { x: 375, type: 'car' },
+        { x: 465, type: 'deadtree' },
+        { x: 545, type: 'pylon' },
+        { x: 635, type: 'ruins' },
+        { x: 725, type: 'deadtree' },
+        { x: 805, type: 'barrels' }
+      ];
+
+      // Swamp reeds & cattails
+      state.reeds = [];
+      for (let x = WORLD.swampStart - 8; x >= WORLD.swampEnd + 8; x -= 14 + Math.random() * 18) {
+        state.reeds.push({
+          x,
+          h: 9 + Math.floor(Math.random() * 7),
+          hasCattail: Math.random() > 0.45,
+          phase: Math.random() * Math.PI * 2
+        });
+      }
+
+      // Stars & drifting clouds
+      state.stars = [];
+      for (let i = 0; i < 65; i++) {
+        state.stars.push({
+          x: Math.random() * 900,
+          y: 6 + Math.random() * 130,
+          size: Math.random() > 0.8 ? 2 : 1,
+          twinkle: Math.random() * Math.PI * 2
+        });
+      }
+      state.clouds = [];
+      for (let i = 0; i < 8; i++) {
+        state.clouds.push({
+          x: i * 160,
+          y: 18 + (i % 3) * 22,
+          w: 55 + (i % 4) * 20,
+          speed: 3 + (i % 3) * 1.5
+        });
+      }
+      state.fireflies = [];
+      for (let i = 0; i < 24; i++) {
+        state.fireflies.push({
+          x: WORLD.swampEnd + Math.random() * 820,
+          y: WORLD.groundY - 8 - Math.random() * 45,
+          phase: Math.random() * Math.PI * 2
+        });
+      }
+    }
+
+    // =========================================================================
+    // 4. PROCEDURAL PIXEL-ART SPRITE ATLAS (LOW & DETAILED PROPORTIONS)
+    // =========================================================================
+    const SPRITE_ATLAS = {};
+
+    function createOffscreen(w, h) {
+      const c = document.createElement('canvas');
+      c.width = w;
+      c.height = h;
+      const g = c.getContext('2d');
+      g.imageSmoothingEnabled = false;
+      return { canvas: c, ctx: g };
+    }
+
+    function fillP(g, x, y, w, h, color) {
+      g.fillStyle = color;
+      g.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h));
+    }
+
+    function applyPixelOutline(g, w, h, outlineColor = '#05070a') {
+      const img = g.getImageData(0, 0, w, h);
+      const d = img.data;
+      const copy = new Uint8ClampedArray(d);
+      const idx = (x, y) => (y * w + x) * 4;
+
+      for (let y = 1; y < h - 1; y++) {
+        for (let x = 1; x < w - 1; x++) {
+          const i = idx(x, y);
+          if (copy[i + 3] === 0) {
+            const hasNeighbor =
+              copy[idx(x - 1, y) + 3] > 0 ||
+              copy[idx(x + 1, y) + 3] > 0 ||
+              copy[idx(x, y - 1) + 3] > 0 ||
+              copy[idx(x, y + 1) + 3] > 0;
+            if (hasNeighbor) {
+              g.fillStyle = outlineColor;
+              g.fillRect(x, y, 1, 1);
+            }
+          }
+        }
+      }
+    }
+
+    function buildSpriteAtlas() {
+      // 1. BASE LEVELS (LOW COZY CABIN + WATCHTOWER)
+      for (let lvl = 1; lvl <= 4; lvl++) {
+        const w = 136;
+        const h = 84;
+        const { canvas: c, ctx: g } = createOffscreen(w, h);
+        const gy = h - 2;
+
+        // Low Watchtower (Left side of compound)
+        const tx = 8;
+        const tw = 28;
+        const towerH = 32;
+        const platY = gy - towerH;
+
+        const postCol = lvl === 1 ? '#5c2d16' : (lvl === 2 ? '#475569' : '#1e293b');
+        const postHi = lvl === 1 ? '#7c3f1d' : (lvl === 2 ? '#64748b' : '#334155');
+        const deckCol = lvl === 1 ? '#92400e' : (lvl === 2 ? '#334155' : '#0f172a');
+
+        // Support posts
+        fillP(g, tx + 2, platY, 3, towerH, postCol);
+        fillP(g, tx + 2, platY, 1, towerH, postHi);
+        fillP(g, tx + tw - 5, platY, 3, towerH, postCol);
+        fillP(g, tx + tw - 5, platY, 1, towerH, postHi);
+
+        // X-Bracing
+        for (let step = 0; step < 18; step++) {
+          const bx = tx + 5 + Math.floor(step * 0.9);
+          const by1 = platY + 4 + Math.floor(step * 1.4);
+          const by2 = gy - 4 - Math.floor(step * 1.4);
+          fillP(g, bx, by1, 2, 2, postCol);
+          fillP(g, bx, by2, 2, 2, postCol);
+        }
+
+        // Ladder rungs
+        for (let ly = platY + 3; ly < gy - 2; ly += 4) {
+          fillP(g, tx + 6, ly, 5, 1, '#b45309');
+        }
+
+        // Platform deck & low railing
+        fillP(g, tx - 2, platY - 2, tw + 4, 3, deckCol);
+        fillP(g, tx - 2, platY - 2, tw + 4, 1, '#d97706');
+        fillP(g, tx, platY - 9, 2, 7, postCol);
+        fillP(g, tx + tw - 2, platY - 9, 2, 7, postCol);
+        fillP(g, tx - 1, platY - 9, tw + 2, 2, deckCol);
+
+        // Roof canopy on watchtower
+        fillP(g, tx + 1, platY - 19, 2, 10, postCol);
+        fillP(g, tx + tw - 3, platY - 19, 2, 10, postCol);
+        fillP(g, tx - 3, platY - 22, tw + 6, 3, lvl === 1 ? '#451a03' : '#1e293b');
+        fillP(g, tx - 1, platY - 24, tw + 2, 2, lvl === 1 ? '#78350f' : '#334155');
+        // Flagpole
+        fillP(g, tx + 7, platY - 35, 1, 11, '#94a3b8');
+
+        // Main Low Cabin / Bunker (Right side of compound)
+        const cx = 42;
+        const cw = 84;
+        const ch = 28;
+        const cy = gy - ch;
+
+        if (lvl === 1) {
+          // Stone foundation
+          fillP(g, cx - 1, gy - 3, cw + 2, 3, '#334155');
+          // Horizontal logs with notched corners & bark texture
+          for (let row = 0; row < 6; row++) {
+            const ly = cy + row * 4 + 1;
+            fillP(g, cx, ly, cw, 4, row % 2 === 0 ? '#78350f' : '#6b2f0d');
+            fillP(g, cx + 2, ly, cw - 4, 1, '#9a3412');
+            fillP(g, cx, ly + 3, cw, 1, '#451a03');
+            // Log end notches
+            fillP(g, cx - 2, ly + 1, 4, 2, '#b45309');
+            fillP(g, cx + cw - 2, ly + 1, 4, 2, '#b45309');
+          }
+          // Pitched Shingle Roof
+          for (let r = 0; r < 11; r++) {
+            const rw = cw + 12 - r * 7;
+            const rx = cx - 6 + Math.floor((cw + 12 - rw) / 2);
+            const ry = cy - r - 1;
+            fillP(g, rx, ry, rw, 1, r % 2 === 0 ? '#3f1d0b' : '#52250e');
+          }
+          // Brick Chimney
+          fillP(g, cx + cw - 18, cy - 17, 7, 11, '#7f1d1d');
+          fillP(g, cx + cw - 19, cy - 18, 9, 2, '#991b1b');
+        } else if (lvl === 2) {
+          // Stone Fort
+          fillP(g, cx, cy - 2, cw, ch + 2, '#334155');
+          for (let by = cy; by < gy; by += 5) {
+            for (let bx = cx + 2; bx < cx + cw - 4; bx += 10) {
+              fillP(g, bx + (by % 10 === 0 ? 0 : 4), by, 8, 4, '#475569');
+              fillP(g, bx + (by % 10 === 0 ? 0 : 4), by, 8, 1, '#64748b');
+            }
+          }
+          // Battlements
+          for (let bx = cx - 2; bx <= cx + cw - 4; bx += 10) {
+            fillP(g, bx, cy - 7, 6, 5, '#475569');
+            fillP(g, bx, cy - 7, 6, 1, '#94a3b8');
+          }
+          fillP(g, cx + cw - 18, cy - 14, 7, 12, '#1e293b');
+        } else {
+          // Reinforced Concrete / Steel Citadel
+          fillP(g, cx - 2, cy - 4, cw + 4, ch + 4, lvl === 3 ? '#1e293b' : '#0f172a');
+          fillP(g, cx, cy - 2, cw, ch, lvl === 3 ? '#334155' : '#1e293b');
+          // Armor plates & rivets
+          for (let px = cx + 4; px < cx + cw - 8; px += 18) {
+            fillP(g, px, cy + 2, 15, ch - 5, lvl === 3 ? '#475569' : '#334155');
+            fillP(g, px + 1, cy + 3, 1, 1, '#94a3b8');
+            fillP(g, px + 13, cy + 3, 1, 1, '#94a3b8');
+          }
+          // Heavy roof & radar dish
+          fillP(g, cx - 4, cy - 8, cw + 8, 4, lvl === 4 ? '#0284c7' : '#64748b');
+          fillP(g, cx + cw - 18, cy - 15, 7, 11, '#0f172a');
+        }
+
+        // Reinforced Cabin Door
+        const dx = cx + 14;
+        fillP(g, dx - 1, gy - 17, 13, 17, '#1e1b18');
+        fillP(g, dx, gy - 16, 11, 16, lvl === 1 ? '#5c2d16' : '#334155');
+        fillP(g, dx + 2, gy - 14, 7, 5, '#451a03');
+        fillP(g, dx + 8, gy - 8, 2, 2, '#fbbf24');
+
+        // Warm Glowing Window
+        const wx = cx + 38;
+        const wy = gy - 17;
+        fillP(g, wx - 1, wy - 1, 16, 11, '#1e1b18');
+        fillP(g, wx, wy, 14, 9, '#f59e0b');
+        fillP(g, wx + 1, wy + 1, 12, 7, '#fef08a');
+        fillP(g, wx + 6, wy, 2, 9, '#451a03');
+        fillP(g, wx, wy + 4, 14, 1, '#451a03');
+
+        // Sandbags & Crate next to cabin
+        fillP(g, cx + cw - 20, gy - 6, 16, 6, '#78350f');
+        fillP(g, cx + cw - 19, gy - 5, 14, 1, '#b45309');
+        fillP(g, cx + cw - 12, gy - 10, 8, 4, '#92400e');
+
+        applyPixelOutline(g, w, h, '#05070a');
+        SPRITE_ATLAS[`base_${lvl}`] = c;
+      }
+
+      // 2. LOW BARRICADES / WALLS (LEVELS 1-3)
+      for (let lvl = 1; lvl <= 3; lvl++) {
+        const w = 36;
+        const h = 38;
+        const { canvas: c, ctx: g } = createOffscreen(w, h);
+        const gy = h - 2;
+
+        if (lvl === 1) {
+          // Low sharpened wooden stakes + sandbags
+          for (let i = 0; i < 4; i++) {
+            const sx = 6 + i * 5;
+            const sh = 20 + (i % 2) * 3;
+            fillP(g, sx, gy - sh, 4, sh, i % 2 === 0 ? '#78350f' : '#6b2f0d');
+            fillP(g, sx + 1, gy - sh - 2, 2, 2, '#b45309');
+          }
+          // Crossbeam & rope
+          fillP(g, 5, gy - 14, 21, 3, '#451a03');
+          fillP(g, 7, gy - 15, 2, 5, '#d97706');
+          fillP(g, 21, gy - 15, 2, 5, '#d97706');
+          // Front angled spike
+          fillP(g, 24, gy - 9, 6, 2, '#92400e');
+          fillP(g, 28, gy - 11, 4, 2, '#d97706');
+        } else if (lvl === 2) {
+          // Stone parapet + barbed wire
+          fillP(g, 6, gy - 24, 18, 24, '#334155');
+          fillP(g, 8, gy - 22, 14, 20, '#475569');
+          fillP(g, 5, gy - 26, 20, 3, '#64748b');
+          // Sandbags at base
+          fillP(g, 22, gy - 6, 8, 3, '#a16207');
+          fillP(g, 23, gy - 9, 6, 3, '#ca8a04');
+          // Barbed wire coil
+          fillP(g, 8, gy - 30, 16, 1, '#94a3b8');
+          fillP(g, 10, gy - 31, 2, 3, '#cbd5e1');
+          fillP(g, 18, gy - 31, 2, 3, '#cbd5e1');
+        } else {
+          // Heavy Steel Blast Wall
+          fillP(g, 6, gy - 28, 20, 28, '#0f172a');
+          fillP(g, 8, gy - 26, 16, 24, '#1e293b');
+          fillP(g, 10, gy - 24, 12, 20, '#334155');
+          // Hazard stripes
+          fillP(g, 8, gy - 6, 16, 3, '#eab308');
+          fillP(g, 10, gy - 6, 3, 3, '#0f172a');
+          fillP(g, 16, gy - 6, 3, 3, '#0f172a');
+          // Steel spikes
+          fillP(g, 25, gy - 20, 6, 2, '#38bdf8');
+          fillP(g, 25, gy - 12, 6, 2, '#38bdf8');
+        }
+
+        applyPixelOutline(g, w, h, '#05070a');
+        SPRITE_ATLAS[`wall_${lvl}`] = c;
+      }
+
+      // 3. STOCKY EVERGREEN PINE TREES (3 VARIANTS)
+      for (let v = 0; v < 3; v++) {
+        const w = 54;
+        const h = 76;
+        const { canvas: c, ctx: g } = createOffscreen(w, h);
+        const cx = w / 2;
+        const gy = h - 2;
+        const treeH = 58 + v * 5;
+
+        // Flared roots & textured bark trunk
+        fillP(g, cx - 5, gy - 4, 10, 4, '#3f1d0b');
+        fillP(g, cx - 3, gy - treeH + 12, 6, treeH - 12, '#451a03');
+        fillP(g, cx - 1, gy - treeH + 14, 2, treeH - 16, '#78350f');
+
+        // 5 lush layered evergreen boughs
+        const tiers = 5;
+        for (let t = 0; t < tiers; t++) {
+          const bw = 48 - t * 8;
+          const by = gy - Math.round(treeH * 0.22) - t * 9;
+          fillP(g, cx - bw / 2, by - 6, bw, 7, '#03120e');
+          fillP(g, cx - bw / 2 + 2, by - 8, bw - 4, 7, '#08241c');
+          fillP(g, cx - bw / 2 + 4, by - 9, bw - 8, 5, '#0f3b2e');
+          fillP(g, cx - bw / 2 + 4, by - 9, Math.max(4, bw * 0.44), 2.5, '#195443');
+          fillP(g, cx - bw / 2 - 1, by - 3, 2, 3, '#03120e');
+          fillP(g, cx + bw / 2 - 1, by - 3, 2, 2.5, '#03120e');
+        }
+        fillP(g, cx - 2, gy - treeH - 3, 4, 6, '#0f3b2e');
+        fillP(g, cx - 1, gy - treeH - 5, 2, 3, '#195443');
+
+        applyPixelOutline(g, w, h, '#020608');
+        SPRITE_ATLAS[`pine_${v}`] = c;
+      }
+
+      // 4. LOW WIDE MOSSY BOULDERS (2 VARIANTS)
+      for (let v = 0; v < 2; v++) {
+        const w = 46;
+        const h = 22;
+        const { canvas: c, ctx: g } = createOffscreen(w, h);
+        const cx = w / 2;
+        const gy = h - 2;
+        const rw = 36 + v * 4;
+        const rh = 12 + v * 2;
+
+        fillP(g, cx - rw / 2, gy - rh, rw, rh, '#1e293b');
+        fillP(g, cx - rw / 2 + 2, gy - rh - 2, rw - 5, rh, '#334155');
+        fillP(g, cx - rw / 2 + 3, gy - rh - 1.5, rw * 0.55, rh * 0.65, '#475569');
+        fillP(g, cx - rw / 2 + 4, gy - rh - 1.5, rw * 0.3, 2.5, '#64748b');
+        fillP(g, cx + 4, gy - 6, 3, 3, '#0f172a');
+        fillP(g, cx + 5, gy - 5, 2, 2, '#94a3b8');
+        fillP(g, cx - rw * 0.35, gy - rh - 2.5, rw * 0.55, 2, '#14532d');
+        fillP(g, cx - rw * 0.25, gy - rh - 2.5, rw * 0.3, 1.5, '#166534');
+
+        applyPixelOutline(g, w, h, '#05070a');
+        SPRITE_ATLAS[`rock_${v}`] = c;
+      }
+    }
+
+    buildSpriteAtlas();
+
+    // =========================================================================
+    // 5. WORLD ENTITY DRAWING FUNCTIONS
+    // =========================================================================
+    function pxRect(x, y, w, h, color) {
+      ctx.fillStyle = color;
+      ctx.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h));
+    }
+
+    function drawBackground() {
+      const skyGrad = ctx.createLinearGradient(0, 0, 0, WORLD.groundY);
+      if (state.isNight) {
+        skyGrad.addColorStop(0, '#020409');
+        skyGrad.addColorStop(0.55, '#08101c');
+        skyGrad.addColorStop(1, '#101c2c');
+      } else {
+        skyGrad.addColorStop(0, '#0b1523');
+        skyGrad.addColorStop(0.5, '#18293d');
+        skyGrad.addColorStop(1, '#2b3947');
+      }
+      ctx.fillStyle = skyGrad;
+      ctx.fillRect(0, 0, viewW, WORLD.groundY);
+
+      // Twinkling Stars (visible at night & dusk)
+      const starAlpha = state.isNight ? 0.75 : 0.16;
+      for (const st of state.stars) {
+        const sx = ((st.x - state.cameraX * 0.08) % (viewW + 40) + (viewW + 40)) % (viewW + 40) - 20;
+        const pulse = 0.5 + 0.5 * Math.sin(state.time * 2.5 + st.twinkle);
+        ctx.fillStyle = `rgba(226, 232, 240, ${(starAlpha * pulse).toFixed(2)})`;
+        ctx.fillRect(Math.round(sx), Math.round(st.y), st.size, st.size);
+      }
+
+      // Moon / Pale Morning Sun with soft layered halo
+      const celestialX = viewW * 0.74 - state.cameraX * 0.03;
+      const celestialY = state.isNight ? 38 : 48;
+      if (state.isNight) {
+        const mGrad = ctx.createRadialGradient(celestialX, celestialY, 3, celestialX, celestialY, 34);
+        mGrad.addColorStop(0, 'rgba(226, 232, 240, 0.22)');
+        mGrad.addColorStop(1, 'rgba(226, 232, 240, 0)');
+        ctx.fillStyle = mGrad;
+        ctx.fillRect(celestialX - 34, celestialY - 34, 68, 68);
+        pxRect(celestialX - 5, celestialY - 5, 10, 10, '#e2e8f0');
+        pxRect(celestialX - 3, celestialY - 4, 3, 3, '#cbd5e1');
+      } else {
+        const sGrad = ctx.createRadialGradient(celestialX, celestialY, 4, celestialX, celestialY, 44);
+        sGrad.addColorStop(0, 'rgba(253, 224, 71, 0.25)');
+        sGrad.addColorStop(1, 'rgba(253, 224, 71, 0)');
+        ctx.fillStyle = sGrad;
+        ctx.fillRect(celestialX - 44, celestialY - 44, 88, 88);
+        pxRect(celestialX - 7, celestialY - 7, 14, 14, '#fde68a');
+      }
+
+      // Drifting dark clouds
+      const cloudCol = state.isNight ? 'rgba(15, 23, 42, 0.55)' : 'rgba(51, 65, 85, 0.35)';
+      for (const cl of state.clouds) {
+        const cx = ((cl.x + state.time * cl.speed - state.cameraX * 0.12) % (viewW + 180) + (viewW + 180)) % (viewW + 180) - 90;
+        pxRect(cx, cl.y, cl.w, 6, cloudCol);
+        pxRect(cx + 8, cl.y - 4, cl.w - 16, 4, cloudCol);
+      }
+
+      // Distant Mountain & Ruined City Skyline (fills horizon across entire map)
+      const ridgeCol = state.isNight ? '#050a12' : '#101c29';
+      for (let rx = -200; rx <= 1100; rx += 65) {
+        const sx = rx - state.cameraX * 0.18;
+        if (sx < -90 || sx > viewW + 90) continue;
+        const h = 24 + Math.abs(Math.sin(rx * 0.03)) * 34;
+        pxRect(sx, WORLD.groundY - h, 68, h, ridgeCol);
+        pxRect(sx + 12, WORLD.groundY - h - 8, 42, 8, ridgeCol);
+      }
+
+      // Distant parallax pine ridges (left & center)
+      for (const bt of state.bgTrees) {
+        const parallax = bt.layer === 0 ? 0.25 : 0.45;
+        const sx = bt.x - state.cameraX * parallax;
+        if (sx < -60 || sx > viewW + 60) continue;
+        const col = bt.layer === 0
+          ? (state.isNight ? '#060c14' : '#111e2b')
+          : (state.isNight ? '#09131f' : '#162636');
+        const tiers = 4;
+        for (let t = 0; t < tiers; t++) {
+          const tw = bt.w * (1 - t * 0.2);
+          const ty = WORLD.groundY - (bt.h * 0.22) - t * (bt.h * 0.18);
+          pxRect(sx - tw / 2, ty - bt.h * 0.2, tw, bt.h * 0.22, col);
+        }
+        pxRect(sx - 2, WORLD.groundY - bt.h * 0.25, 4, bt.h * 0.25, col);
+      }
+
+      // Distant Ruined Power Pylons & Dead Hills on the Right Horizon
+      for (let px = 220; px <= 960; px += 175) {
+        const sx = px - state.cameraX * 0.35;
+        if (sx < -50 || sx > viewW + 50) continue;
+        const pCol = state.isNight ? '#070e18' : '#132130';
+        pxRect(sx - 2, WORLD.groundY - 56, 4, 56, pCol);
+        pxRect(sx - 12, WORLD.groundY - 46, 24, 2, pCol);
+        pxRect(sx - 9, WORLD.groundY - 36, 18, 2, pCol);
+      }
+
+      // Morning sunbeams in the left forest
+      if (!state.isNight) {
+        ctx.save();
+        ctx.fillStyle = 'rgba(253, 224, 71, 0.032)';
+        for (let i = 0; i < 4; i++) {
+          const bx = -160 - i * 150 - state.cameraX * 0.7;
+          ctx.beginPath();
+          ctx.moveTo(bx, 0);
+          ctx.lineTo(bx + 42, 0);
+          ctx.lineTo(bx - 30, WORLD.groundY);
+          ctx.lineTo(bx - 75, WORLD.groundY);
+          ctx.closePath();
+          ctx.fill();
+        }
+        ctx.restore();
+      }
+    }
+
+    function drawGroundAndSoil() {
+      const gy = WORLD.groundY;
+      const soilH = viewH - gy;
+
+      // Deep soil base
+      pxRect(0, gy, viewW, soilH, '#07090d');
+      pxRect(0, gy, viewW, 14, '#11161d');
+      pxRect(0, gy, viewW, 4, '#1c242e');
+
+      // Surface turf / wasteland crust
+      const startX = Math.floor(state.cameraX / 8) * 8;
+      const endX = startX + viewW + 16;
+      for (let wx = startX; wx <= endX; wx += 8) {
+        const sx = wx - state.cameraX;
+        const isSwamp = wx <= WORLD.swampStart && wx >= WORLD.swampEnd;
+        const isForest = wx < -20 && !isSwamp;
+        const isWasteland = wx > 190;
+
+        if (isSwamp) {
+          // Murky swamp water surface & underwater silt
+          pxRect(sx, gy + 1, 8, 9, '#091e1a');
+          pxRect(sx, gy + 1, 8, 2, '#134e4a');
+          const ripple = Math.sin(state.time * 3 + wx * 0.15) > 0.3;
+          if (ripple) pxRect(sx + 1, gy + 1, 4, 1, '#2dd4bf');
+          pxRect(sx, gy + 10, 8, 6, '#0b1412');
+          continue;
+        }
+
+        const topCol = isForest ? '#132a20' : (isWasteland ? '#29211d' : '#1e293b');
+        const subCol = isForest ? '#0c1c15' : (isWasteland ? '#1c1613' : '#141c27');
+        pxRect(sx, gy, 8, 2, topCol);
+        if ((Math.abs(wx) / 8) % 2 === 0) {
+          pxRect(sx + 1, gy + 2, 5, 2, subCol);
+        }
+        // Underground pebbles & roots
+        const hash = Math.abs(Math.sin(wx * 12.9898) * 43758.5453) % 1;
+        if (hash > 0.65) {
+          pxRect(sx + 2, gy + 8 + Math.floor(hash * 18), 4, 2, '#171d26');
+        }
+        if (isForest && hash < 0.25) {
+          pxRect(sx + 3, gy + 5, 2, 9, '#2b180d');
+        }
+      }
+
+      // Swaying grass blades
+      for (const gb of state.grassBlades) {
+        if (gb.x < state.cameraX - 10 || gb.x > state.cameraX + viewW + 10) continue;
+        const sway = Math.round(Math.sin(state.time * 2.5 + gb.phase));
+        pxRect(gb.x - state.cameraX, gy - gb.h, 1, gb.h, gb.tint);
+        pxRect(gb.x - state.cameraX + sway, gy - gb.h - 1, 1, 1, gb.x > 200 ? '#574636' : '#26493b');
+      }
+
+      // Swamp Reeds, Cattails, Lilypads & Animated Fish Silhouettes
+      for (const rd of state.reeds) {
+        const sx = rd.x - state.cameraX;
+        if (sx < -20 || sx > viewW + 20) continue;
+        const sway = Math.round(Math.sin(state.time * 2 + rd.phase));
+        pxRect(sx, gy - rd.h + 2, 1, rd.h, '#15803d');
+        pxRect(sx + sway, gy - rd.h, 1, 3, '#22c55e');
+        if (rd.hasCattail) {
+          pxRect(sx + sway - 1, gy - rd.h + 2, 3, 4, '#5c2d16');
+        }
+      }
+
+      // Swimming fish shadows in swamp water
+      for (let f = 0; f < 3; f++) {
+        const fx = WORLD.swampStart - 55 - f * 75 + Math.sin(state.time * 1.4 + f * 2) * 28 - state.cameraX;
+        const fy = gy + 5 + (f % 2) * 2;
+        pxRect(fx - 3, fy, 6, 2, '#115e59');
+        pxRect(fx + (Math.cos(state.time * 1.4 + f * 2) > 0 ? -4 : 3), fy - 1, 2, 3, '#0f766e');
+      }
+
+      // Fishing Bobber if player is currently fishing
+      if (state.fishing.active) {
+        const bx = state.fishing.bobberX - state.cameraX;
+        const by = gy + (state.fishing.biteReady ? Math.sin(state.time * 28) * 2.5 : Math.sin(state.time * 4) * 0.8);
+        // Fishing rod & line from player
+        const px = state.player.x - state.cameraX;
+        const py = gy + state.player.y - 14;
+        pxRect(px - 12, py - 5, 10, 1, '#78350f');
+        ctx.strokeStyle = 'rgba(226, 232, 240, 0.45)';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(px - 12, py - 5);
+        ctx.lineTo(bx, by);
+        ctx.stroke();
+        // Red & white bobber
+        pxRect(bx - 1.5, by - 2, 3, 2, '#ef4444');
+        pxRect(bx - 1.5, by, 3, 2, '#f8fafc');
+      }
+
+      // Wasteland Atmospheric Props on the Right (wrecked car, barrels, signs, dead trees)
+      for (const wp of state.wastelandProps) {
+        const sx = wp.x - state.cameraX;
+        if (sx < -60 || sx > viewW + 60) continue;
+        if (wp.type === 'barrels') {
+          pxRect(sx - 6, gy - 9, 6, 9, '#7f1d1d');
+          pxRect(sx - 6, gy - 6, 6, 1, '#eab308');
+          pxRect(sx + 1, gy - 8, 6, 8, '#334155');
+          pxRect(sx + 1, gy - 5, 6, 1, '#64748b');
+        } else if (wp.type === 'sign') {
+          pxRect(sx - 1, gy - 16, 2, 16, '#475569');
+          pxRect(sx - 6, gy - 21, 12, 7, '#eab308');
+          pxRect(sx - 4, gy - 19, 8, 3, '#0f172a');
+        } else if (wp.type === 'car') {
+          // Rusted wrecked sedan
+          pxRect(sx - 20, gy - 9, 40, 7, '#3f2e26');
+          pxRect(sx - 12, gy - 15, 22, 6, '#573f34');
+          pxRect(sx - 9, gy - 14, 7, 4, '#0f172a');
+          pxRect(sx + 1, gy - 14, 7, 4, '#0f172a');
+          pxRect(sx - 14, gy - 4, 6, 4, '#090d16');
+          pxRect(sx + 10, gy - 4, 6, 4, '#090d16');
+        } else if (wp.type === 'deadtree') {
+          pxRect(sx - 2, gy - 28, 4, 28, '#29211d');
+          pxRect(sx - 9, gy - 22, 7, 2, '#29211d');
+          pxRect(sx + 2, gy - 26, 8, 2, '#29211d');
+          pxRect(sx - 11, gy - 26, 2, 5, '#29211d');
+        } else if (wp.type === 'pylon') {
+          pxRect(sx - 2, gy - 42, 4, 42, '#1e293b');
+          pxRect(sx - 10, gy - 36, 20, 2, '#334155');
+          pxRect(sx - 7, gy - 28, 14, 2, '#334155');
+        } else if (wp.type === 'ruins') {
+          pxRect(sx - 14, gy - 18, 8, 18, '#334155');
+          pxRect(sx - 6, gy - 10, 12, 10, '#1e293b');
+          pxRect(sx + 6, gy - 14, 6, 14, '#334155');
+        }
+      }
+    }
+    function drawBaseStructures() {
+      const lvl = state.baseLevel;
+      const gy = WORLD.groundY;
+      const spr = SPRITE_ATLAS[`base_${lvl}`];
+      const ox = Math.round(WORLD.baseX - state.cameraX);
+      const oy = gy - spr.height + 2;
+      ctx.drawImage(spr, ox, oy);
+
+      // Campfire & Cooking Pot to the left of the cabin
+      const fxCamp = Math.round(WORLD.campfireX - state.cameraX);
+      // Stones ring & logs
+      pxRect(fxCamp - 8, gy - 2, 16, 2, '#475569');
+      pxRect(fxCamp - 6, gy - 4, 12, 2, '#5c2d16');
+      // Tripod & cooking pot
+      pxRect(fxCamp - 7, gy - 16, 1, 14, '#334155');
+      pxRect(fxCamp + 6, gy - 16, 1, 14, '#334155');
+      pxRect(fxCamp - 7, gy - 16, 14, 1, '#334155');
+      pxRect(fxCamp - 3, gy - 14, 6, 4, '#0f172a');
+      // Animated fire flames
+      const flk = Math.sin(state.time * 18);
+      pxRect(fxCamp - 4, gy - 8, 8, 4, '#ea580c');
+      pxRect(fxCamp - 2 + flk, gy - 11, 4, 4, '#facc15');
+      pxRect(fxCamp - 1, gy - 12 - Math.abs(flk), 2, 3, '#fef08a');
+
+      // Animated Red Flag waving on low Watchtower
+      const towerH = 32;
+      const fx = ox + 16;
+      const fy = gy - towerH - 35;
+      const wave = Math.sin(state.time * 7) * 1.2;
+      pxRect(fx, fy, 5, 4, '#b91c1c');
+      pxRect(fx + 5, fy + wave * 0.5, 4, 3, '#ef4444');
+
+      // Animated Hanging Porch Lantern Flicker
+      const flicker = Math.sin(state.time * 14) > 0 ? 1 : 0;
+      const lx = ox + 66;
+      const ly = gy - 20;
+      pxRect(lx, ly, 1, 3, '#090d16');
+      pxRect(lx - 1, ly + 3, 3, 4, '#f59e0b');
+      if (flicker) pxRect(lx, ly + 4, 1, 2, '#fef08a');
+    }
+
+    function drawForestAndRocks() {
+      const gy = WORLD.groundY;
+      for (const t of state.trees) {
+        const sx = Math.round(t.x - state.cameraX);
+        if (sx < -60 || sx > viewW + 60) continue;
+        if (t.chopped) {
+          // Detailed tree stump
+          pxRect(sx - 5, gy - 4, 10, 4, '#3f1d0b');
+          pxRect(sx - 3, gy - 6, 6, 3, '#5c2d16');
+          pxRect(sx - 2, gy - 6, 4, 1, '#b45309');
+        } else {
+          const spr = SPRITE_ATLAS[`pine_${t.variant}`];
+          const shakeX = t.shake > 0 ? Math.sin(state.time * 55) * 1.5 : 0;
+          ctx.drawImage(spr, Math.round(sx - spr.width / 2 + shakeX), gy - spr.height + 2);
+        }
+      }
+
+      for (const r of state.rocks) {
+        const sx = Math.round(r.x - state.cameraX);
+        if (sx < -60 || sx > viewW + 60) continue;
+        if (r.mined) {
+          pxRect(sx - 9, gy - 3, 18, 3, '#1e293b');
+          pxRect(sx - 5, gy - 5, 10, 2, '#334155');
+        } else {
+          const spr = SPRITE_ATLAS[`rock_${r.variant}`];
+          const shakeX = r.shake > 0 ? Math.sin(state.time * 55) * 1.2 : 0;
+          ctx.drawImage(spr, Math.round(sx - spr.width / 2 + shakeX), gy - spr.height + 2);
+        }
+      }
+    }
+
+    function drawFrontBarricade() {
+      const gy = WORLD.groundY;
+      const wx = WORLD.wallX;
+
+      // Automated Turret behind the wall
+      if (state.turretLevel > 0) {
+        const tx = Math.round(WORLD.turretX - state.cameraX);
+        pxRect(tx - 6, gy - 3, 12, 3, '#0f172a');
+        pxRect(tx - 4, gy - 17, 8, 14, '#334155');
+        pxRect(tx - 2, gy - 16, 2, 12, '#64748b');
+        pxRect(tx - 6, gy - 23, 12, 6, state.turretLevel === 3 ? '#0284c7' : '#475569');
+        pxRect(tx + 5, gy - 21, 10, 2.5, '#94a3b8');
+        pxRect(tx + 14, gy - 21.5, 2, 3.5, '#ef4444');
+      }
+
+      if (state.wallHp <= 0) {
+        const bx = Math.round(wx - state.cameraX);
+        pxRect(bx - 12, gy - 3, 24, 3, '#3f1d0b');
+        pxRect(bx - 5, gy - 6, 10, 3, '#5c2d16');
+        return;
+      }
+
+      const spr = SPRITE_ATLAS[`wall_${state.wallLevel}`];
+      ctx.drawImage(spr, Math.round(wx - 16 - state.cameraX), gy - spr.height + 2);
+
+      // Electric shock sparks on Level 3 wall
+      if (state.wallLevel === 3 && Math.sin(state.time * 22) > 0.2) {
+        pxRect(wx + 11 - state.cameraX, gy - 25, 2, 22, '#38bdf8');
+      }
+    }
+
+    function drawDetailedWorkers() {
+      for (const wk of state.workers) {
+        const wx = Math.round(wk.x - state.cameraX);
+        const wy = Math.round(WORLD.groundY);
+        const bob = Math.abs(Math.sin(wk.walk)) * 1.2;
+        const leg = Math.sin(wk.walk) * 2;
+
+        pxRect(wx - 5, wy - 1, 10, 2, 'rgba(0,0,0,0.45)');
+        pxRect(wx - 3 + leg, wy - 6, 2.5, 6, '#0f172a');
+        pxRect(wx + 0.5 - leg, wy - 6, 2.5, 6, '#1e293b');
+        pxRect(wx - 4, wy - 15 - bob, 8, 9, '#1d4ed8');
+        pxRect(wx - 3, wy - 14 - bob, 6, 7, '#2563eb');
+        pxRect(wx - 3, wy - 20 - bob, 6, 5.5, '#f1c27d');
+        pxRect(wx - 3.5, wy - 22 - bob, 7, 2.5, '#78350f');
+        if (!state.isNight) {
+          const ax = wk.facing > 0 ? wx + 4 : wx - 6;
+          pxRect(ax, wy - 13 - bob, 2, 7, '#94a3b8');
+        }
+      }
+    }
+
+    function drawDetailedPlayer() {
+      const p = state.player;
+      const px = Math.round(p.x - state.cameraX);
+      const py = Math.round(WORLD.groundY + p.y);
+      const legSwing = Math.sin(p.walkAnim) * 2.2;
+      const breathe = Math.sin(state.time * 3.5) * 0.5;
+      const scarfWave = Math.sin(state.time * 9 + p.walkAnim) * 1.4;
+
+      // Draw Remote Coop Players (Friends in the same room)
+      for (const uid in state.remotePlayers) {
+        const rp = state.remotePlayers[uid];
+        if (!rp || Date.now() - rp.updatedAt > 12000) continue;
+        const rpx = Math.round(rp.x - state.cameraX);
+        const rpy = Math.round(WORLD.groundY + (rp.y || 0));
+        pxRect(rpx - 5, rpy - 1, 10, 2, 'rgba(0,0,0,0.45)');
+        pxRect(rpx - 3.5, rpy - 7, 3, 7, '#0f172a');
+        pxRect(rpx + 0.5, rpy - 7, 3, 7, '#1e293b');
+        pxRect(rpx - 4.5, rpy - 16, 9, 9, '#065f46');
+        pxRect(rpx - 3.5, rpy - 15, 7, 8, '#059669');
+        pxRect(rpx - 4, rpy - 17, 8, 2.5, '#38bdf8');
+        pxRect(rpx - 3.5, rpy - 23, 7, 6, '#f1c27d');
+        pxRect(rpx - 4.5, rpy - 25, 9, 3, '#1e293b');
+      }
+
+      ctx.save();
+      if (p.hurtFlash > 0) ctx.filter = 'brightness(2.2)';
+
+      // Contact shadow
+      pxRect(px - 6, py - 1, 12, 2, 'rgba(0,0,0,0.5)');
+
+      // Boots & Tactical Trousers
+      pxRect(px - 3.5 + legSwing, py - 7, 3, 7, '#0f172a');
+      pxRect(px + 0.5 - legSwing, py - 7, 3, 7, '#1e293b');
+      pxRect(px - 3.5 + legSwing, py - 2, 3.5, 2, '#090d16');
+      pxRect(px + 0.5 - legSwing, py - 2, 3.5, 2, '#090d16');
+
+      // Backpack
+      const bpX = p.facing > 0 ? px - 6.5 : px + 2.5;
+      pxRect(bpX, py - 16 + breathe, 4, 8, '#3f2e21');
+      pxRect(bpX + 0.5, py - 15 + breathe, 3, 2, '#5c4330');
+
+      // Stocky Ranger Coat
+      pxRect(px - 4.5, py - 16 + breathe, 9, 9, '#1e293b');
+      pxRect(px - 3.5, py - 15 + breathe, 7, 8, '#334155');
+      // Belt
+      pxRect(px - 4, py - 9 + breathe, 8, 1.5, '#78350f');
+      pxRect(px - 1, py - 9 + breathe, 2, 1.5, '#eab308');
+
+      // Crimson Scarf & Flowing Tail
+      pxRect(px - 4, py - 17 + breathe, 8, 2.5, '#dc2626');
+      const tailX = p.facing > 0 ? px - 7 : px + 4;
+      pxRect(tailX, py - 16.5 + breathe + scarfWave * 0.4, 3.5, 2, '#b91c1c');
+      pxRect(tailX - p.facing * 2, py - 16 + breathe + scarfWave, 2.5, 1.5, '#991b1b');
+
+      // Head & Ranger Hat
+      pxRect(px - 3.5, py - 23 + breathe, 7, 6, '#f1c27d');
+      pxRect(px - 3.5, py - 21 + breathe, 7, 2, '#e0ac69');
+      const eyeX = p.facing > 0 ? px + 1.5 : px - 2.5;
+      pxRect(eyeX, py - 20.5 + breathe, 1.5, 1.5, '#090d16');
+
+      pxRect(px - 5, py - 24.5 + breathe, 10, 2, '#1e293b');
+      pxRect(px - 3.5, py - 26.5 + breathe, 7, 2.5, '#334155');
+      pxRect(px - 3.5, py - 25 + breathe, 7, 1, '#92400e');
+
+      // Weapon & Arms aimed towards mouse
+      const w = state.weapons[p.weaponIdx];
+      const shoulderX = px;
+      const shoulderY = py - 13 + breathe;
+
+      ctx.translate(shoulderX, shoulderY);
+      ctx.rotate(p.aimAngle);
+      if (p.facing < 0) ctx.scale(1, -1);
+
+      const rec = p.recoilOffset;
+      pxRect(0, -1.5, 6, 3, '#334155');
+      pxRect(5, -1.5, 2, 2.5, '#f1c27d');
+
+      if (w.id === 'pistol') {
+        pxRect(5 - rec, -2.5, 6, 2.5, '#64748b');
+        pxRect(5 - rec, -0.5, 2.5, 3, '#1e293b');
+      } else if (w.id === 'shotgun') {
+        pxRect(2 - rec, -2, 13, 2.5, '#475569');
+        pxRect(1 - rec, -1, 5, 2.5, '#78350f');
+        pxRect(7 - rec, -0.5, 4, 1.5, '#92400e');
+      } else if (w.id === 'rifle') {
+        pxRect(2 - rec, -2.5, 14, 2.5, '#1e293b');
+        pxRect(5 - rec, -3.5, 6, 1.5, '#475569');
+        pxRect(7 - rec, 0, 2.5, 4, '#0f172a');
+      } else if (w.id === 'flame') {
+        pxRect(2 - rec, -3, 13, 4, '#b91c1c');
+        pxRect(6 - rec, 1, 5, 3, '#f97316');
+        pxRect(15 - rec, -2, 2, 2, '#94a3b8');
+      } else {
+        pxRect(2 - rec, -3, 16, 3.5, '#334155');
+        pxRect(4 - rec, -2, 12, 1.5, '#38bdf8');
+      }
+
+      ctx.restore();
+    }
+
+    function drawDetailedZombies() {
+      for (const z of state.zombies) {
+        const zx = Math.round(z.x - state.cameraX);
+        const zy = Math.round(WORLD.groundY);
+        const shamble = Math.sin(z.walkAnim) * 2;
+        const bob = Math.abs(Math.sin(z.walkAnim)) * 1.2;
+
+        ctx.save();
+        if (z.hurtFlash > 0) ctx.filter = 'brightness(2.5)';
+
+        // Shadow
+        pxRect(zx - 6 * z.scale, zy - 1, 12 * z.scale, 2, 'rgba(0,0,0,0.5)');
+
+        const s = z.scale;
+        const skinCol = z.type === 'spitter' ? '#4d7c0f' : (z.type === 'tank' ? '#3f6212' : '#65a30d');
+        const clothCol = z.type === 'runner' ? '#7f1d1d' : (z.type === 'tank' ? '#1e293b' : '#334155');
+
+        // Shambling Legs
+        pxRect(zx - 3.5 * s + shamble, zy - 7 * s, 2.8 * s, 7 * s, '#0f172a');
+        pxRect(zx + 0.8 * s - shamble, zy - 7 * s, 2.8 * s, 7 * s, '#1e293b');
+
+        // Hunched Torso
+        pxRect(zx - 4.5 * s, zy - 16 * s + bob, 9 * s, 9.5 * s, clothCol);
+        // Ribs / Torn shirt detail
+        pxRect(zx - 3 * s, zy - 14 * s + bob, 4 * s, 2 * s, skinCol);
+
+        // Head
+        pxRect(zx - 4 * s, zy - 22 * s + bob, 7.5 * s, 6.5 * s, skinCol);
+        // Glowing Eyes
+        const eyeCol = z.type === 'spitter' ? '#a3e635' : '#ef4444';
+        pxRect(zx - 3 * s, zy - 20 * s + bob, 2 * s, 1.5 * s, eyeCol);
+
+        // Outstretched Arms
+        const armY = zy - 15 * s + bob + Math.sin(z.walkAnim * 1.5) * 1.5;
+        pxRect(zx - 9 * s, armY, 6 * s, 2.5 * s, skinCol);
+        pxRect(zx - 8 * s, armY + 2 * s, 5 * s, 2 * s, skinCol);
+
+        // Boss Crown / Tank Armor Plates
+        if (z.type === 'tank' || z.type === 'boss') {
+          pxRect(zx - 5 * s, zy - 17 * s + bob, 10 * s, 3 * s, '#475569');
+        }
+        if (z.type === 'boss') {
+          pxRect(zx - 3 * s, zy - 25 * s + bob, 6 * s, 3 * s, '#f59e0b');
+        }
+
+        // Mini HP bar above damaged zombies
+        if (z.hp < z.maxHp) {
+          const bw = 14 * s;
+          pxRect(zx - bw / 2, zy - 27 * s, bw, 2, '#090d16');
+          pxRect(zx - bw / 2, zy - 27 * s, bw * Math.max(0, z.hp / z.maxHp), 2, '#dc2626');
+        }
+
+        ctx.restore();
+      }
+    }
+
+    function drawContextPrompts() {
+      if (state.modalOpen || !state.running || state.gameOver) {
+        contextPromptEl.classList.add('hidden');
+        return;
+      }
+
+      const p = state.player;
+      let prompt = null;
+
+      if (Math.abs(p.x - WORLD.campfireX) < 28) {
+        prompt = state.rawFish > 0
+          ? { text: `[E] ЖАРИТЬ РЫБУ (${state.rawFish} ШТ)`, wx: WORLD.campfireX, wy: WORLD.groundY - 24, color: '#fb923c', border: 'rgba(251, 146, 60, 0.8)' }
+          : { text: 'КОСТЁР (НУЖНА РЫБА С БОЛОТА)', wx: WORLD.campfireX, wy: WORLD.groundY - 24, color: '#94a3b8', border: 'rgba(148, 163, 184, 0.5)' };
+      } else if (Math.abs(p.x - (WORLD.baseX + 62)) < 75) {
+        prompt = { text: '[E] ВЕРСТАК БАЗЫ', wx: WORLD.baseX + 68, wy: WORLD.groundY - 46, color: '#fbbf24', border: 'rgba(245, 158, 11, 0.75)' };
+      } else if (p.x <= WORLD.swampStart + 18 && p.x >= WORLD.swampEnd) {
+        if (state.fishing.active) {
+          prompt = state.fishing.biteReady
+            ? { text: '[E] ПОДСЕКАЙ! КЛЮЁТ!', wx: p.x, wy: WORLD.groundY - 32, color: '#4ade80', border: 'rgba(74, 222, 128, 0.9)' }
+            : { text: 'ЖДЁМ ПОКЛЁВКУ... ([E] ОТМЕНА)', wx: p.x, wy: WORLD.groundY - 32, color: '#38bdf8', border: 'rgba(56, 189, 248, 0.7)' };
+        } else {
+          prompt = { text: '[E] ЛОВИТЬ РЫБУ В БОЛОТЕ', wx: p.x, wy: WORLD.groundY - 32, color: '#2dd4bf', border: 'rgba(45, 212, 191, 0.8)' };
+        }
+      } else if (Math.abs(p.x - WORLD.wallX) < 50 && state.wallHp < state.wallMaxHp) {
+        prompt = { text: '[E] ЧИНИТЬ (3 ДЕР)', wx: WORLD.wallX, wy: WORLD.groundY - 36, color: '#4ade80', border: 'rgba(74, 222, 128, 0.75)' };
+      } else {
+        for (const t of state.trees) {
+          if (!t.chopped && Math.abs(p.x - t.x) < 32) {
+            prompt = { text: '[E] РУБИТЬ ДЕРЕВО', wx: t.x, wy: WORLD.groundY - 68, color: '#f8fafc', border: 'rgba(148, 163, 184, 0.75)' };
+            break;
+          }
+        }
+        if (!prompt) {
+          for (const r of state.rocks) {
+            if (!r.mined && Math.abs(p.x - r.x) < 34) {
+              prompt = { text: '[E] ДОБЫТЬ КАМЕНЬ', wx: r.x, wy: WORLD.groundY - 24, color: '#f8fafc', border: 'rgba(148, 163, 184, 0.75)' };
+              break;
+            }
+          }
+        }
+      }
+
+      if (prompt) {
+        const sx = (prompt.wx - state.cameraX) * currentZoom;
+        const sy = prompt.wy * currentZoom;
+        contextPromptEl.textContent = prompt.text;
+        contextPromptEl.style.color = prompt.color;
+        contextPromptEl.style.borderColor = prompt.border;
+        contextPromptEl.style.left = `${Math.round(sx)}px`;
+        contextPromptEl.style.top = `${Math.round(sy)}px`;
+        contextPromptEl.classList.remove('hidden');
+      } else {
+        contextPromptEl.classList.add('hidden');
+      }
+    }
+
+    function updateFloatingTextsDOM() {
+      for (const ft of state.floatingTexts) {
+        if (!ft.el) continue;
+        const sx = (ft.x - state.cameraX) * currentZoom;
+        const sy = ft.y * currentZoom;
+        ft.el.style.left = `${Math.round(sx)}px`;
+        ft.el.style.top = `${Math.round(sy)}px`;
+        ft.el.style.opacity = Math.min(1, (ft.life / ft.maxLife) * 1.6).toFixed(2);
+      }
+    }
+
+    function drawAtmosphereAndLighting() {
+      const gy = WORLD.groundY;
+
+      // Soft Layered Ground Mist (using smooth gradients instead of hard boxes)
+      const mistAlpha = state.isNight ? 0.14 : (0.09 + state.forestDepth * 0.12);
+      for (let i = 0; i < 5; i++) {
+        const mx = ((i * 210 - state.cameraX * 0.55 + state.time * (6 + i * 2)) % (viewW + 260)) - 130;
+        const mGrad = ctx.createLinearGradient(0, gy - 18, 0, gy + 2);
+        mGrad.addColorStop(0, 'rgba(148, 163, 184, 0)');
+        mGrad.addColorStop(1, `rgba(148, 163, 184, ${mistAlpha.toFixed(3)})`);
+        ctx.fillStyle = mGrad;
+        ctx.fillRect(Math.round(mx), gy - 18, 150, 20);
+      }
+
+      // Glowing Fireflies in Forest & Swamp
+      for (const ff of state.fireflies) {
+        const fx = ff.x - state.cameraX + Math.sin(state.time * 1.8 + ff.phase) * 6;
+        const fy = ff.y + Math.cos(state.time * 2.2 + ff.phase) * 4;
+        if (fx < -10 || fx > viewW + 10) continue;
+        const glow = 0.35 + 0.65 * Math.max(0, Math.sin(state.time * 3.5 + ff.phase));
+        ctx.fillStyle = `rgba(163, 230, 53, ${(glow * (state.isNight ? 0.85 : 0.3)).toFixed(2)})`;
+        ctx.fillRect(Math.round(fx), Math.round(fy), 1.5, 1.5);
+      }
+
+      // Night Darkness & Dynamic Lighting Cutouts
+      if (state.isNight) {
+        ctx.save();
+        ctx.fillStyle = 'rgba(2, 4, 10, 0.72)';
+        ctx.fillRect(0, 0, viewW, viewH);
+
+        ctx.globalCompositeOperation = 'destination-out';
+
+        // Cabin & Campfire warm light halo
+        const cabinX = WORLD.baseX + 55 - state.cameraX;
+        const cabinY = gy - 16;
+        const cGrad = ctx.createRadialGradient(cabinX, cabinY, 8, cabinX, cabinY, 115);
+        cGrad.addColorStop(0, 'rgba(0,0,0,1)');
+        cGrad.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.fillStyle = cGrad;
+        ctx.beginPath();
+        ctx.arc(cabinX, cabinY, 115, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Watchtower searchlight beam
+        const towerX = WORLD.baseX + 24 - state.cameraX;
+        const towerY = gy - 44;
+        const sweep = Math.sin(state.time * 1.1) * 0.14;
+        ctx.fillStyle = 'rgba(0,0,0,0.85)';
+        ctx.beginPath();
+        ctx.moveTo(towerX, towerY);
+        ctx.lineTo(towerX + 260, gy + 15 + sweep * 140);
+        ctx.lineTo(towerX + 260, gy - 75 + sweep * 140);
+        ctx.closePath();
+        ctx.fill();
+
+        // Player Flashlight Cone
+        const p = state.player;
+        const px = p.x - state.cameraX;
+        const py = gy + p.y - 14;
+        const fGrad = ctx.createRadialGradient(px, py, 8, px, py, 165);
+        fGrad.addColorStop(0, 'rgba(0,0,0,1)');
+        fGrad.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.fillStyle = fGrad;
+        ctx.beginPath();
+        ctx.moveTo(px, py);
+        ctx.arc(px, py, 165, p.aimAngle - 0.34, p.aimAngle + 0.34);
+        ctx.closePath();
+        ctx.fill();
+
+        // Small ambient aura around player
+        const pAura = ctx.createRadialGradient(px, py, 4, px, py, 34);
+        pAura.addColorStop(0, 'rgba(0,0,0,0.9)');
+        pAura.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.fillStyle = pAura;
+        ctx.beginPath();
+        ctx.arc(px, py, 34, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.restore();
+
+        // Warm tint overlay for cabin lantern
+        const warmTint = ctx.createRadialGradient(cabinX, cabinY, 4, cabinX, cabinY, 70);
+        warmTint.addColorStop(0, 'rgba(245, 158, 11, 0.22)');
+        warmTint.addColorStop(1, 'rgba(245, 158, 11, 0)');
+        ctx.fillStyle = warmTint;
+        ctx.fillRect(cabinX - 70, cabinY - 70, 140, 140);
+      }
+
+      // Forest Depth Gloom & Vignette when entering deep woods on the left
+      const vigStrength = 0.28 + state.forestDepth * 0.42;
+      const vig = ctx.createRadialGradient(viewW / 2, viewH / 2, viewW * 0.25, viewW / 2, viewH / 2, viewW * 0.72);
+      vig.addColorStop(0, 'rgba(2, 6, 12, 0)');
+      vig.addColorStop(1, `rgba(2, 6, 12, ${vigStrength.toFixed(2)})`);
+      ctx.fillStyle = vig;
+      ctx.fillRect(0, 0, viewW, viewH);
+    }
+
+    // =========================================================================
+    // 6. GAMEPLAY MECHANICS, COMBAT, WAVES & UPDATE LOOP
+    // =========================================================================
+    function addFloatingText(x, y, text, color = '#fbbf24') {
+      const el = document.createElement('div');
+      el.className = 'absolute -translate-x-1/2 -translate-y-full text-xs font-bold tracking-wide hud-shadow whitespace-nowrap pointer-events-none';
+      el.style.color = color;
+      el.textContent = text;
+      floatingTextsContainer.appendChild(el);
+      state.floatingTexts.push({ x, y, text, color, life: 1.1, maxLife: 1.1, el });
+    }
+
+    function spawnParticles(x, y, count, color, speed = 70, gravity = 180) {
+      for (let i = 0; i < count; i++) {
+        const ang = Math.random() * Math.PI * 2;
+        const spd = (0.3 + Math.random() * 0.7) * speed;
+        state.particles.push({
+          x,
+          y,
+          vx: Math.cos(ang) * spd,
+          vy: Math.sin(ang) * spd - 20,
+          size: 1 + Math.floor(Math.random() * 2),
+          color,
+          life: 0.25 + Math.random() * 0.35,
+          gravity
+        });
+      }
+    }
+
+    function triggerGameOver(reason) {
+      state.gameOver = true;
+      state.running = false;
+      document.getElementById('overlayTitle').textContent = 'БАЗА ПАЛА';
+      document.getElementById('overlayDesc').textContent = `${reason} Вы продержались до ${state.day}-го дня.`;
+      document.getElementById('startBtn').textContent = 'ИГРАТЬ СНОВА';
+      document.getElementById('overlayModal').classList.remove('hidden');
+      document.getElementById('overlayModal').classList.add('flex');
+    }
+
+    function spawnNightWave(day) {
+      const queue = [];
+      const count = 5 + day * 3;
+      for (let i = 0; i < count; i++) {
+        const r = Math.random();
+        if (day >= 3 && r < 0.18) queue.push('tank');
+        else if (day >= 2 && r < 0.38) queue.push('spitter');
+        else if (r < 0.62) queue.push('runner');
+        else queue.push('walker');
+      }
+      if (day % 5 === 0) queue.push('boss');
+      state.spawnQueue = queue;
+      state.spawnTimer = 1.0;
+    }
+
+    function createZombie(type) {
+      const dayMult = 1 + (state.day - 1) * 0.16;
+      const configs = {
+        walker: { hp: 55, speed: 24, dmg: 12, scale: 1.0, scrap: 5 },
+        runner: { hp: 38, speed: 46, dmg: 10, scale: 0.95, scrap: 6 },
+        spitter: { hp: 48, speed: 22, dmg: 14, scale: 1.0, scrap: 8 },
+        tank: { hp: 170, speed: 15, dmg: 26, scale: 1.25, scrap: 15 },
+        boss: { hp: 520, speed: 14, dmg: 40, scale: 1.6, scrap: 50 }
+      };
+      const cfg = configs[type] || configs.walker;
+      state.zombies.push({
+        type,
+        x: WORLD.rightLimit - 20 + Math.random() * 40,
+        hp: Math.round(cfg.hp * dayMult),
+        maxHp: Math.round(cfg.hp * dayMult),
+        speed: cfg.speed + Math.random() * 4,
+        dmg: Math.round(cfg.dmg * (1 + (state.day - 1) * 0.08)),
+        scale: cfg.scale,
+        scrap: cfg.scrap,
+        attackTimer: 0,
+        spitTimer: 2.5,
+        walkAnim: Math.random() * 6,
+        hurtFlash: 0
+      });
+    }
+
+    function fireWeapon() {
+      const p = state.player;
+      const w = state.weapons[p.weaponIdx];
+      if (p.reloading || p.fireCooldown > 0) return;
+
+      if (w.mag <= 0) {
+        startReload();
+        return;
+      }
+
+      w.mag--;
+      p.fireCooldown = w.rate;
+      p.recoilOffset = 2.5;
+      state.shake = Math.max(state.shake, w.id === 'shotgun' ? 2.8 : 1.1);
+      audio.shoot(w.id);
+
+      const muzzleX = p.x + Math.cos(p.aimAngle) * 14;
+      const muzzleY = WORLD.groundY + p.y - 13 + Math.sin(p.aimAngle) * 14;
+
+      for (let i = 0; i < w.pellets; i++) {
+        const ang = p.aimAngle + (Math.random() - 0.5) * w.spread;
+        state.bullets.push({
+          x: muzzleX,
+          y: muzzleY,
+          vx: Math.cos(ang) * w.speed,
+          vy: Math.sin(ang) * w.speed,
+          dmg: w.dmg,
+          life: w.id === 'flame' ? 0.32 : 1.1,
+          color: w.color,
+          pierce: w.id === 'railgun' ? 4 : 1,
+          isFlame: w.id === 'flame'
+        });
+      }
+
+      spawnParticles(muzzleX, muzzleY, w.id === 'flame' ? 4 : 2, w.color, 60, 20);
+      updateHUD();
+
+      if (w.mag === 0 && (w.reserve > 0 || w.reserve === Infinity)) {
+        startReload();
+      }
+    }
+
+    function startReload() {
+      const p = state.player;
+      const w = state.weapons[p.weaponIdx];
+      if (p.reloading || w.mag === w.maxMag) return;
+      if (w.reserve !== Infinity && w.reserve <= 0) return;
+      p.reloading = true;
+      p.reloadTimer = w.reloadTime;
+      audio.reload();
+    }
+
+    function throwGrenade() {
+      const p = state.player;
+      if (p.grenades <= 0) return;
+      p.grenades--;
+      const startX = p.x;
+      const startY = WORLD.groundY + p.y - 15;
+      state.grenades.push({
+        x: startX,
+        y: startY,
+        vx: Math.cos(p.aimAngle) * 210,
+        vy: Math.sin(p.aimAngle) * 210 - 95,
+        fuse: 1.5
+      });
+      updateHUD();
+    }
+
+    function interactAction() {
+      const p = state.player;
+      // 1. Campfire cooking raw fish
+      if (Math.abs(p.x - WORLD.campfireX) < 28) {
+        if (state.rawFish > 0) {
+          state.rawFish--;
+          state.cookedFish++;
+          audio.sizzle();
+          spawnParticles(WORLD.campfireX, WORLD.groundY - 12, 8, '#facc15', 45);
+          addFloatingText(WORLD.campfireX, WORLD.groundY - 26, '+1 ЖАРЕНАЯ РЫБА', '#fb923c');
+          updateHUD();
+        } else {
+          addFloatingText(WORLD.campfireX, WORLD.groundY - 26, 'ПОЙМАЙТЕ РЫБУ НА БОЛОТЕ СЛЕВА', '#94a3b8');
+        }
+        return;
+      }
+      // 2. Open Workbench near cabin
+      if (Math.abs(p.x - (WORLD.baseX + 62)) < 75) {
+        openBaseModal();
+        return;
+      }
+      // 3. Swamp Fishing
+      if (p.x <= WORLD.swampStart + 18 && p.x >= WORLD.swampEnd) {
+        if (!state.fishing.active) {
+          state.fishing.active = true;
+          state.fishing.timer = 2.0 + Math.random() * 2.5;
+          state.fishing.biteReady = false;
+          state.fishing.bobberX = Math.max(WORLD.swampEnd + 12, Math.min(WORLD.swampStart - 10, p.x - 18));
+          audio.splash();
+          addFloatingText(state.fishing.bobberX, WORLD.groundY - 16, 'ЗАКИНУЛ УДОЧКУ...', '#38bdf8');
+        } else if (state.fishing.biteReady) {
+          state.fishing.active = false;
+          state.fishing.biteReady = false;
+          state.rawFish++;
+          audio.splash();
+          spawnParticles(state.fishing.bobberX, WORLD.groundY, 10, '#2dd4bf', 75);
+          addFloatingText(p.x, WORLD.groundY - 28, '+1 СЫРАЯ РЫБА!', '#4ade80');
+          updateHUD();
+        } else {
+          state.fishing.active = false;
+          addFloatingText(p.x, WORLD.groundY - 24, 'СМОТАЛ УДОЧКУ', '#94a3b8');
+        }
+        return;
+      }
+      // 4. Repair front barricade
+      if (Math.abs(p.x - WORLD.wallX) < 50 && state.wallHp < state.wallMaxHp) {
+        if (state.wood >= 3) {
+          state.wood -= 3;
+          state.wallHp = Math.min(state.wallMaxHp, state.wallHp + 45);
+          audio.build();
+          spawnParticles(WORLD.wallX, WORLD.groundY - 14, 8, '#d97706', 60);
+          addFloatingText(WORLD.wallX, WORLD.groundY - 30, '+45 ПРОЧНОСТЬ', '#4ade80');
+          updateHUD();
+        } else {
+          addFloatingText(WORLD.wallX, WORLD.groundY - 30, 'НУЖНО 3 ДЕРЕВА', '#f87171');
+        }
+        return;
+      }
+      // 5. Chop pine tree
+      for (const t of state.trees) {
+        if (!t.chopped && Math.abs(p.x - t.x) < 32) {
+          t.hp--;
+          t.shake = 0.2;
+          audio.chop();
+          spawnParticles(t.x, WORLD.groundY - 18, 6, '#92400e', 65);
+          if (t.hp <= 0) {
+            t.chopped = true;
+            t.regrowTimer = 38;
+            const gain = 4 + Math.floor(Math.random() * 3);
+            state.wood += gain;
+            addFloatingText(t.x, WORLD.groundY - 36, `+${gain} ДЕРЕВО`, '#fbbf24');
+          }
+          updateHUD();
+          return;
+        }
+      }
+      // 6. Mine stone boulder
+      for (const r of state.rocks) {
+        if (!r.mined && Math.abs(p.x - r.x) < 34) {
+          r.hp--;
+          r.shake = 0.2;
+          audio.mine();
+          spawnParticles(r.x, WORLD.groundY - 10, 6, '#94a3b8', 65);
+          if (r.hp <= 0) {
+            r.mined = true;
+            r.regrowTimer = 48;
+            const gain = 3 + Math.floor(Math.random() * 3);
+            state.stone += gain;
+            addFloatingText(r.x, WORLD.groundY - 22, `+${gain} КАМЕНЬ`, '#cbd5e1');
+          }
+          updateHUD();
+          return;
+        }
+      }
+    }
+
+    function eatCookedFish() {
+      const p = state.player;
+      if (state.cookedFish <= 0) {
+        addFloatingText(p.x, WORLD.groundY - 28, 'НЕТ ЖАРЕНОЙ РЫБЫ!', '#f87171');
+        return;
+      }
+      if (p.hunger >= p.maxHunger && p.hp >= p.maxHp) {
+        addFloatingText(p.x, WORLD.groundY - 28, 'ВЫ СЫТЫ', '#94a3b8');
+        return;
+      }
+      state.cookedFish--;
+      p.hunger = Math.min(p.maxHunger, p.hunger + 45);
+      p.hp = Math.min(p.maxHp, p.hp + 25);
+      audio.eat();
+      addFloatingText(p.x, WORLD.groundY - 30, '+45 СЫТОСТЬ • +25 HP', '#4ade80');
+      updateHUD();
+    }
+    window.eatCookedFish = eatCookedFish;
+
+    function update(dt) {
+      if (!state.running || state.gameOver || state.modalOpen) return;
+
+      state.time += dt;
+      if (state.shake > 0) state.shake = Math.max(0, state.shake - dt * 14);
+
+      // Hunger & Starvation Tick
+      const p = state.player;
+      p.hunger = Math.max(0, p.hunger - dt * 0.95);
+      if (p.hunger <= 0) {
+        p.hp = Math.max(0, p.hp - dt * 3.5);
+        if (p.hp <= 0) {
+          triggerGameOver('Вы погибли от истощения и голода.');
+          return;
+        }
+      }
+
+      // Fishing Minigame Timer
+      if (state.fishing.active) {
+        if (!state.fishing.biteReady) {
+          state.fishing.timer -= dt;
+          if (state.fishing.timer <= 0) {
+            state.fishing.biteReady = true;
+            state.fishing.biteWindow = 2.4;
+            audio.splash();
+            addFloatingText(state.fishing.bobberX, WORLD.groundY - 18, '! КЛЮЁТ ! ЖМИ [E]', '#4ade80');
+          }
+        } else {
+          state.fishing.biteWindow -= dt;
+          if (state.fishing.biteWindow <= 0) {
+            state.fishing.active = false;
+            state.fishing.biteReady = false;
+            addFloatingText(state.fishing.bobberX, WORLD.groundY - 16, 'РЫБА СОРВАЛАСЬ', '#f87171');
+          }
+        }
+      }
+
+      // Day / Night Cycle
+      state.phaseTimer -= dt;
+      if (state.phaseTimer <= 0) {
+        if (!state.isNight) {
+          state.isNight = true;
+          state.phaseTimer = state.nightDuration + state.day * 2;
+          spawnNightWave(state.day);
+          addFloatingText(state.player.x, WORLD.groundY - 42, `НОЧЬ ${state.day}: ОБОРОНА!`, '#ef4444');
+        } else {
+          state.isNight = false;
+          state.day++;
+          state.phaseTimer = state.dayDuration;
+          state.zombies = [];
+          state.spawnQueue = [];
+          state.baseHp = Math.min(state.baseMaxHp, state.baseHp + 25);
+          addFloatingText(state.player.x, WORLD.groundY - 42, `РАССВЕТ • ДЕНЬ ${state.day}`, '#fbbf24');
+        }
+      }
+
+      // Chimney smoke emitter
+      if (Math.random() < dt * 4.5) {
+        state.smokeParticles.push({
+          x: WORLD.baseX + 111,
+          y: WORLD.groundY - 46,
+          vx: 4 + Math.random() * 6,
+          vy: -12 - Math.random() * 8,
+          life: 2.2,
+          size: 2 + Math.floor(Math.random() * 2)
+        });
+      }
+      for (let i = state.smokeParticles.length - 1; i >= 0; i--) {
+        const sp = state.smokeParticles[i];
+        sp.x += sp.vx * dt;
+        sp.y += sp.vy * dt;
+        sp.life -= dt;
+        if (sp.life <= 0) state.smokeParticles.splice(i, 1);
+      }
+
+      // Resource regrowth
+      for (const t of state.trees) {
+        if (t.shake > 0) t.shake = Math.max(0, t.shake - dt);
+        if (t.chopped) {
+          t.regrowTimer -= dt;
+          if (t.regrowTimer <= 0) {
+            t.chopped = false;
+            t.hp = t.maxHp;
+          }
+        }
+      }
+      for (const r of state.rocks) {
+        if (r.shake > 0) r.shake = Math.max(0, r.shake - dt);
+        if (r.mined) {
+          r.regrowTimer -= dt;
+          if (r.regrowTimer <= 0) {
+            r.mined = false;
+            r.hp = r.maxHp;
+          }
+        }
+      }
+
+      // Player movement & Watchtower platform physics
+      let moveDir = 0;
+      if (keys['KeyA'] || keys['ArrowLeft']) moveDir -= 1;
+      if (keys['KeyD'] || keys['ArrowRight']) moveDir += 1;
+
+      if (Math.abs(moveDir) > 0 && state.fishing.active) {
+        state.fishing.active = false;
+        state.fishing.biteReady = false;
+      }
+
+      p.vx = moveDir * p.speed;
+      p.x = Math.max(WORLD.leftLimit + 20, Math.min(WORLD.rightLimit - 30, p.x + p.vx * dt));
+
+      if (Math.abs(p.vx) > 1 && (p.onGround || p.onTower)) {
+        p.walkAnim += dt * 11;
+      } else {
+        p.walkAnim = 0;
+      }
+
+      if (p.recoilOffset > 0) p.recoilOffset = Math.max(0, p.recoilOffset - dt * 18);
+      if (p.hurtFlash > 0) p.hurtFlash = Math.max(0, p.hurtFlash - dt * 6);
+      if (p.fireCooldown > 0) p.fireCooldown -= dt;
+
+      if (p.reloading) {
+        p.reloadTimer -= dt;
+        if (p.reloadTimer <= 0) {
+          const w = state.weapons[p.weaponIdx];
+          if (w.reserve === Infinity) {
+            w.mag = w.maxMag;
+          } else {
+            const need = w.maxMag - w.mag;
+            const take = Math.min(need, w.reserve);
+            w.mag += take;
+            w.reserve -= take;
+          }
+          p.reloading = false;
+          updateHUD();
+        }
+      }
+
+      // Jump & Watchtower platform
+      const towerMinX = WORLD.baseX + 6;
+      const towerMaxX = WORLD.baseX + 38;
+      const towerDeckY = -32;
+
+      if ((keys['KeyW'] || keys['Space'] || keys['ArrowUp']) && (p.onGround || p.onTower)) {
+        p.vy = -195;
+        p.onGround = false;
+        p.onTower = false;
+      }
+
+      const prevY = p.y;
+      p.vy += 520 * dt;
+      p.y += p.vy * dt;
+
+      // Land on watchtower deck when falling from above (unless holding S/Down)
+      if (!keys['KeyS'] && !keys['ArrowDown'] && p.vy >= 0 && p.x >= towerMinX && p.x <= towerMaxX) {
+        if (prevY <= towerDeckY + 2 && p.y >= towerDeckY) {
+          p.y = towerDeckY;
+          p.vy = 0;
+          p.onTower = true;
+          p.onGround = false;
+        }
+      }
+      if (p.onTower && (p.x < towerMinX || p.x > towerMaxX)) {
+        p.onTower = false;
+      }
+
+      if (p.y >= 0) {
+        p.y = 0;
+        p.vy = 0;
+        p.onGround = true;
+        p.onTower = false;
+      }
+
+      // Aiming angle towards mouse in world coordinates
+      const worldMouseX = mouse.x / currentZoom + state.cameraX;
+      const worldMouseY = mouse.y / currentZoom;
+      const shoulderY = WORLD.groundY + p.y - 13;
+      p.aimAngle = Math.atan2(worldMouseY - shoulderY, worldMouseX - p.x);
+      p.facing = worldMouseX >= p.x ? 1 : -1;
+
+      if (mouse.down) fireWeapon();
+
+      // Dynamic Forest Zoom & Smooth Camera Follow
+      state.forestDepth = Math.max(0, Math.min(1, (-p.x - 40) / 380));
+      const targetZoom = baseScale * (1 + state.forestDepth * 0.16);
+      if (Math.abs(targetZoom - currentZoom) > 0.002) {
+        currentZoom += (targetZoom - currentZoom) * Math.min(1, dt * 4);
+        viewW = Math.ceil(window.innerWidth / currentZoom);
+        viewH = Math.ceil(window.innerHeight / currentZoom);
+        canvas.width = viewW;
+        canvas.height = viewH;
+        WORLD.groundY = Math.round(viewH * 0.68);
+        ctx.imageSmoothingEnabled = false;
+      }
+
+      const targetCamX = p.x - viewW * 0.44 + p.facing * 24;
+      const clampedCamX = Math.max(WORLD.leftLimit, Math.min(WORLD.rightLimit - viewW, targetCamX));
+      state.cameraX += (clampedCamX - state.cameraX) * Math.min(1, dt * 6.5);
+
+      // AI Workers gathering wood & stone during the day
+      for (const wk of state.workers) {
+        wk.walk += dt * 7;
+        if (state.isNight) {
+          const homeX = WORLD.baseX + 55;
+          if (Math.abs(wk.x - homeX) > 4) {
+            wk.facing = homeX > wk.x ? 1 : -1;
+            wk.x += wk.facing * 42 * dt;
+          }
+        } else {
+          wk.workTimer -= dt;
+          if (wk.workTimer <= 0) {
+            const availTree = state.trees.find(t => !t.chopped);
+            const availRock = state.rocks.find(r => !r.mined);
+            const target = availTree || availRock;
+            if (target) {
+              if (Math.abs(wk.x - target.x) > 12) {
+                wk.facing = target.x > wk.x ? 1 : -1;
+                wk.x += wk.facing * 44 * dt;
+              } else {
+                wk.workTimer = 1.6;
+                if (target.maxHp === 4) {
+                  state.wood += 2;
+                  addFloatingText(wk.x, WORLD.groundY - 24, '+2 ДЕРЕВО', '#fbbf24');
+                } else {
+                  state.stone += 2;
+                  addFloatingText(wk.x, WORLD.groundY - 24, '+2 КАМЕНЬ', '#cbd5e1');
+                }
+                updateHUD();
+              }
+            }
+          }
+        }
+      }
+
+      // Automated Front Turret
+      if (state.turretLevel > 0 && state.zombies.length > 0) {
+        state.turretCooldown -= dt;
+        if (state.turretCooldown <= 0) {
+          const target = state.zombies.reduce((best, z) => (!best || z.x < best.x ? z : best), null);
+          if (target && target.x - WORLD.turretX < 280) {
+            const tx = WORLD.turretX + 10;
+            const ty = WORLD.groundY - 20;
+            const ang = Math.atan2(WORLD.groundY - 12 - ty, target.x - tx);
+            state.bullets.push({
+              x: tx,
+              y: ty,
+              vx: Math.cos(ang) * 480,
+              vy: Math.sin(ang) * 480,
+              dmg: 14 + state.turretLevel * 10,
+              life: 0.9,
+              color: '#38bdf8',
+              pierce: 1,
+              isFlame: false
+            });
+            state.turretCooldown = Math.max(0.18, 0.58 - state.turretLevel * 0.13);
+            audio.shoot('pistol');
+          }
+        }
+      }
+
+      // Zombie Spawner
+      if (state.spawnQueue.length > 0) {
+        state.spawnTimer -= dt;
+        if (state.spawnTimer <= 0) {
+          createZombie(state.spawnQueue.shift());
+          state.spawnTimer = Math.max(0.45, 1.8 - state.day * 0.1);
+        }
+      }
+
+      // Bullets update & hit detection
+      for (let i = state.bullets.length - 1; i >= 0; i--) {
+        const b = state.bullets[i];
+        b.x += b.vx * dt;
+        b.y += b.vy * dt;
+        b.life -= dt;
+
+        let remove = b.life <= 0 || b.y >= WORLD.groundY;
+        for (let j = state.zombies.length - 1; j >= 0; j--) {
+          const z = state.zombies[j];
+          if (Math.abs(b.x - z.x) < 9 * z.scale && b.y >= WORLD.groundY - 24 * z.scale) {
+            z.hp -= b.dmg;
+            z.hurtFlash = 0.12;
+            audio.zombieHit();
+            spawnParticles(b.x, b.y, 4, '#dc2626', 65);
+            b.pierce--;
+            if (b.pierce <= 0) remove = true;
+
+            if (z.hp <= 0) {
+              state.scrap += z.scrap;
+              addFloatingText(z.x, WORLD.groundY - 24, `+${z.scrap} ЛОМ`, '#facc15');
+              spawnParticles(z.x, WORLD.groundY - 12, 12, '#991b1b', 90);
+              state.zombies.splice(j, 1);
+              updateHUD();
+            }
+            if (remove) break;
+          }
+        }
+        if (remove) state.bullets.splice(i, 1);
+      }
+
+      // Grenades physics & explosion
+      for (let i = state.grenades.length - 1; i >= 0; i--) {
+        const g = state.grenades[i];
+        g.vy += 420 * dt;
+        g.x += g.vx * dt;
+        g.y += g.vy * dt;
+        if (g.y >= WORLD.groundY - 2) {
+          g.y = WORLD.groundY - 2;
+          g.vy *= -0.45;
+          g.vx *= 0.65;
+        }
+        g.fuse -= dt;
+        if (g.fuse <= 0) {
+          audio.explosion();
+          state.shake = 6;
+          spawnParticles(g.x, g.y - 4, 24, '#f97316', 140);
+          spawnParticles(g.x, g.y - 4, 14, '#fef08a', 100);
+          for (let j = state.zombies.length - 1; j >= 0; j--) {
+            const z = state.zombies[j];
+            if (Math.abs(z.x - g.x) < 62) {
+              z.hp -= 125;
+              z.hurtFlash = 0.2;
+              if (z.hp <= 0) {
+                state.scrap += z.scrap;
+                state.zombies.splice(j, 1);
+              }
+            }
+          }
+          updateHUD();
+          state.grenades.splice(i, 1);
+        }
+      }
+
+      // Zombies AI & Attacks
+      for (let i = state.zombies.length - 1; i >= 0; i--) {
+        const z = state.zombies[i];
+        z.walkAnim += dt * (z.speed * 0.22);
+        if (z.hurtFlash > 0) z.hurtFlash = Math.max(0, z.hurtFlash - dt);
+
+        // Determine target (wall, player, or main cabin)
+        let blocked = false;
+        if (state.wallHp > 0 && z.x <= WORLD.wallX + 14 && z.x >= WORLD.wallX - 6) {
+          blocked = true;
+          z.attackTimer -= dt;
+          if (z.attackTimer <= 0) {
+            state.wallHp = Math.max(0, state.wallHp - z.dmg);
+            z.attackTimer = 1.1;
+            spawnParticles(WORLD.wallX, WORLD.groundY - 12, 5, '#b45309', 50);
+          }
+        } else if (p.y > -16 && Math.abs(z.x - p.x) < 14) {
+          blocked = true;
+          z.attackTimer -= dt;
+          if (z.attackTimer <= 0) {
+            p.hp = Math.max(0, p.hp - z.dmg);
+            p.hurtFlash = 0.25;
+            z.attackTimer = 1.0;
+            updateHUD();
+            if (p.hp <= 0) {
+              triggerGameOver('Вы погибли в бою с ордой.');
+              return;
+            }
+          }
+        } else if (z.x <= WORLD.baseX + 85) {
+          blocked = true;
+          z.attackTimer -= dt;
+          if (z.attackTimer <= 0) {
+            state.baseHp = Math.max(0, state.baseHp - z.dmg);
+            z.attackTimer = 1.1;
+            state.shake = 2.5;
+            if (state.baseHp <= 0) {
+              triggerGameOver('Зомби разрушили вашу базу.');
+              return;
+            }
+          }
+        }
+
+        // Acid Spitter ranged attack
+        if (z.type === 'spitter' && z.x - p.x < 170 && z.x > p.x) {
+          z.spitTimer -= dt;
+          if (z.spitTimer <= 0) {
+            z.spitTimer = 3.2;
+            state.enemyProjectiles.push({
+              x: z.x - 6,
+              y: WORLD.groundY - 16,
+              vx: -135,
+              vy: -55,
+              dmg: 12
+            });
+          }
+        }
+
+        if (!blocked) {
+          z.x -= z.speed * dt;
+        }
+      }
+
+      // Enemy Acid Projectiles
+      for (let i = state.enemyProjectiles.length - 1; i >= 0; i--) {
+        const ep = state.enemyProjectiles[i];
+        ep.vy += 140 * dt;
+        ep.x += ep.vx * dt;
+        ep.y += ep.vy * dt;
+        if (Math.abs(ep.x - p.x) < 10 && Math.abs(ep.y - (WORLD.groundY + p.y - 12)) < 14) {
+          p.hp = Math.max(0, p.hp - ep.dmg);
+          p.hurtFlash = 0.2;
+          updateHUD();
+          state.enemyProjectiles.splice(i, 1);
+          if (p.hp <= 0) {
+            triggerGameOver('Вас сразила кислота мутанта.');
+            return;
+          }
+          continue;
+        }
+        if (ep.y >= WORLD.groundY) {
+          spawnParticles(ep.x, WORLD.groundY - 2, 5, '#84cc16', 45);
+          state.enemyProjectiles.splice(i, 1);
+        }
+      }
+
+      // Particles & Floating texts
+      for (let i = state.particles.length - 1; i >= 0; i--) {
+        const pt = state.particles[i];
+        pt.vy += pt.gravity * dt;
+        pt.x += pt.vx * dt;
+        pt.y += pt.vy * dt;
+        pt.life -= dt;
+        if (pt.life <= 0) state.particles.splice(i, 1);
+      }
+
+      for (let i = state.floatingTexts.length - 1; i >= 0; i--) {
+        const ft = state.floatingTexts[i];
+        ft.y -= 18 * dt;
+        ft.life -= dt;
+        if (ft.life <= 0) {
+          if (ft.el) ft.el.remove();
+          state.floatingTexts.splice(i, 1);
+        }
+      }
+
+      updateHUD();
+    }
+
+    // =========================================================================
+    // 7. MAIN RENDER PIPELINE & HUD / WORKBENCH UI
+    // =========================================================================
+    function render() {
+      ctx.save();
+      if (state.shake > 0) {
+        ctx.translate((Math.random() - 0.5) * state.shake, (Math.random() - 0.5) * state.shake);
+      }
+
+      drawBackground();
+      drawGroundAndSoil();
+      drawForestAndRocks();
+      drawBaseStructures();
+      drawFrontBarricade();
+      drawDetailedWorkers();
+      drawDetailedPlayer();
+      drawDetailedZombies();
+
+      ctx.save();
+      ctx.translate(-state.cameraX, 0);
+
+      // Chimney smoke
+      for (const sp of state.smokeParticles) {
+        ctx.fillStyle = `rgba(148, 163, 184, ${Math.min(0.35, sp.life * 0.18).toFixed(2)})`;
+        ctx.fillRect(Math.round(sp.x), Math.round(sp.y), sp.size, sp.size);
+      }
+
+      // Bullets
+      for (const b of state.bullets) {
+        pxRect(b.x - 2, b.y - 1, b.isFlame ? 4 : 3, b.isFlame ? 4 : 2, b.color);
+      }
+
+      // Enemy Acid Spit
+      for (const ep of state.enemyProjectiles) {
+        pxRect(ep.x - 2, ep.y - 2, 4, 4, '#a3e635');
+      }
+
+      // Grenades
+      for (const g of state.grenades) {
+        pxRect(g.x - 2, g.y - 2, 4, 4, '#15803d');
+        pxRect(g.x - 1, g.y - 3, 2, 1, '#ef4444');
+      }
+
+      // Particles
+      for (const pt of state.particles) {
+        pxRect(pt.x, pt.y, pt.size, pt.size, pt.color);
+      }
+
+      ctx.restore();
+
+      drawContextPrompts();
+      updateFloatingTextsDOM();
+
+      drawAtmosphereAndLighting();
+      ctx.restore();
+    }
+
+    function updateHUD() {
+      const p = state.player;
+      const w = state.weapons[p.weaponIdx];
+      document.getElementById('hpBar').style.width = `${Math.max(0, (p.hp / p.maxHp) * 100)}%`;
+      document.getElementById('hpText').textContent = `${Math.ceil(p.hp)} / ${p.maxHp}`;
+      document.getElementById('hungerBar').style.width = `${Math.max(0, (p.hunger / p.maxHunger) * 100)}%`;
+      document.getElementById('hungerText').textContent = `СЫТОСТЬ ${Math.ceil(p.hunger)}%`;
+      document.getElementById('baseLvlText').textContent = state.baseLevel;
+      document.getElementById('woodText').textContent = state.wood;
+      document.getElementById('stoneText').textContent = state.stone;
+      document.getElementById('scrapText').textContent = state.scrap;
+      document.getElementById('rawFishText').textContent = state.rawFish;
+      document.getElementById('cookedFishText').textContent = state.cookedFish;
+
+      const mins = String(Math.floor(Math.max(0, state.phaseTimer) / 60)).padStart(2, '0');
+      const secs = String(Math.floor(Math.max(0, state.phaseTimer) % 60)).padStart(2, '0');
+      const badge = document.getElementById('phaseBadge');
+      badge.textContent = `${state.isNight ? 'НОЧЬ' : 'ДЕНЬ'} ${state.day} • ${mins}:${secs}`;
+      badge.className = `text-xs sm:text-sm font-bold tracking-wider uppercase px-3 py-1 rounded bg-slate-950/75 border hud-shadow ${
+        state.isNight ? 'border-red-700/80 text-red-400' : 'border-slate-700/70 text-amber-300'
+      }`;
+
+      document.getElementById('waveSubText').textContent = state.isNight
+        ? `ВРАГОВ ОСТАЛОСЬ: ${state.zombies.length + state.spawnQueue.length} • БАЗА: ${state.baseHp}/${state.baseMaxHp}`
+        : `БАЗА: ${state.baseHp}/${state.baseMaxHp} • ЧАСТОКОЛ: ${state.wallHp}/${state.wallMaxHp}`;
+
+      document.getElementById('weaponNameText').textContent = w.name;
+      document.getElementById('ammoText').textContent = p.reloading
+        ? 'ПЕРЕЗАРЯДКА...'
+        : `${w.mag} / ${w.reserve === Infinity ? '∞' : w.reserve}`;
+      document.getElementById('grenadeText').textContent = p.grenades;
+
+      renderWeaponBar();
+    }
+
+    function renderWeaponBar() {
+      const bar = document.getElementById('weaponBar');
+      bar.innerHTML = '';
+      state.weapons.forEach((w, idx) => {
+        const active = idx === state.player.weaponIdx;
+        const btn = document.createElement('button');
+        btn.className = `px-2 py-1 rounded text-[11px] font-bold transition ${
+          active
+            ? 'bg-amber-500 text-slate-950'
+            : w.unlocked
+            ? 'bg-slate-800 text-slate-200 hover:bg-slate-700'
+            : 'bg-slate-900/60 text-slate-600 cursor-not-allowed'
+        }`;
+        btn.textContent = `${idx + 1}. ${w.name}`;
+        btn.onclick = () => {
+          if (w.unlocked) {
+            state.player.weaponIdx = idx;
+            state.player.reloading = false;
+            updateHUD();
+          }
+        };
+        bar.appendChild(btn);
+      });
+    }
+
+    function openBaseModal() {
+      state.modalOpen = true;
+      contextPromptEl.classList.add('hidden');
+      const modal = document.getElementById('baseModal');
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+      renderUpgradeGrid();
+    }
+
+    function closeBaseModal() {
+      state.modalOpen = false;
+      const modal = document.getElementById('baseModal');
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+    }
+
+    function renderUpgradeGrid() {
+      const grid = document.getElementById('upgradeGrid');
+      const baseCostW = state.baseLevel * 20;
+      const baseCostS = state.baseLevel * 12;
+      const wallCostW = state.wallLevel * 15;
+      const wallCostS = state.wallLevel * 10;
+      const turretCostS = (state.turretLevel + 1) * 14;
+      const turretCostSc = (state.turretLevel + 1) * 25;
+
+      const cards = [
+        {
+          title: `УЛУЧШИТЬ БАЗУ (УР.${state.baseLevel}/4)`,
+          desc: 'Перестройка избы в каменный форт и стальную цитадель. Увеличивает прочность штаба.',
+          cost: `${baseCostW} ДЕР, ${baseCostS} КАМ`,
+          canBuy: state.baseLevel < 4 && state.wood >= baseCostW && state.stone >= baseCostS,
+          maxed: state.baseLevel >= 4,
+          action: () => {
+            state.wood -= baseCostW;
+            state.stone -= baseCostS;
+            state.baseLevel++;
+            state.baseMaxHp += 150;
+            state.baseHp = state.baseMaxHp;
+            audio.build();
+          }
+        },
+        {
+          title: `УКРЕПИТЬ ЧАСТОКОЛ (УР.${state.wallLevel}/3)`,
+          desc: 'Усиливает правую баррикаду до каменного парапета и электростены.',
+          cost: `${wallCostW} ДЕР, ${wallCostS} КАМ`,
+          canBuy: state.wallLevel < 3 && state.wood >= wallCostW && state.stone >= wallCostS,
+          maxed: state.wallLevel >= 3,
+          action: () => {
+            state.wood -= wallCostW;
+            state.stone -= wallCostS;
+            state.wallLevel++;
+            state.wallMaxHp += 120;
+            state.wallHp = state.wallMaxHp;
+            audio.build();
+          }
+        },
+        {
+          title: `АВТО-ТУРЕЛЬ (УР.${state.turretLevel}/3)`,
+          desc: 'Автоматически отстреливает зомби перед баррикадой.',
+          cost: `${turretCostS} КАМ, ${turretCostSc} ЛОМ`,
+          canBuy: state.turretLevel < 3 && state.stone >= turretCostS && state.scrap >= turretCostSc,
+          maxed: state.turretLevel >= 3,
+          action: () => {
+            state.stone -= turretCostS;
+            state.scrap -= turretCostSc;
+            state.turretLevel++;
+            audio.build();
+          }
+        },
+        {
+          title: `НАНЯТЬ РАБОЧЕГО (${state.workersCount}/3)`,
+          desc: 'Днём сам рубит деревья и добывает камень в лесу слева.',
+          cost: `15 ДЕР, 25 ЛОМ`,
+          canBuy: state.workersCount < 3 && state.wood >= 15 && state.scrap >= 25,
+          maxed: state.workersCount >= 3,
+          action: () => {
+            state.wood -= 15;
+            state.scrap -= 25;
+            state.workersCount++;
+            state.workers.push({ x: WORLD.baseX + 30, facing: -1, walk: 0, workTimer: 1 });
+            audio.build();
+          }
+        },
+        {
+          title: 'БОЕПРИПАСЫ, АПТЕЧКА И ГРАНАТЫ',
+          desc: 'Восполняет здоровье (+40 HP), патроны ко всему оружию и +2 гранаты.',
+          cost: '15 ЛОМ',
+          canBuy: state.scrap >= 15,
+          maxed: false,
+          action: () => {
+            state.scrap -= 15;
+            state.player.hp = Math.min(state.player.maxHp, state.player.hp + 40);
+            state.player.grenades += 2;
+            state.weapons.forEach((w, i) => {
+              if (i === 1) w.reserve += 24;
+              if (i === 2) w.reserve += 90;
+              if (i === 3) w.reserve += 160;
+              if (i === 4) w.reserve += 12;
+            });
+            audio.reload();
+          }
+        }
+      ];
+
+      state.weapons.forEach((w, idx) => {
+        if (idx === 0) return;
+        const wCost = w.costWood || 0;
+        const sCost = w.costStone || 0;
+        cards.push({
+          title: `ОРУЖИЕ: ${w.name}`,
+          desc: w.unlocked ? 'Уже в вашем арсенале.' : 'Открывает новое мощное вооружение для обороны.',
+          cost: `${w.costScrap} ЛОМ${wCost ? `, ${wCost} ДЕР` : ''}${sCost ? `, ${sCost} КАМ` : ''}`,
+          canBuy: !w.unlocked && state.scrap >= w.costScrap && state.wood >= wCost && state.stone >= sCost,
+          maxed: w.unlocked,
+          action: () => {
+            state.scrap -= w.costScrap;
+            state.wood -= wCost;
+            state.stone -= sCost;
+            w.unlocked = true;
+            state.player.weaponIdx = idx;
+            audio.reload();
+          }
+        });
+      });
+
+      grid.innerHTML = '';
+      cards.forEach(c => {
+        const div = document.createElement('div');
+        div.className = 'bg-slate-900/90 border border-slate-700/80 rounded p-3 flex flex-col justify-between gap-2';
+        div.innerHTML = `
+          <div>
+            <div class="text-xs font-bold text-amber-400">${c.title}</div>
+            <div class="text-[11px] text-slate-300 mt-1">${c.desc}</div>
+          </div>
+          <div class="flex items-center justify-between pt-2 border-t border-slate-800">
+            <span class="text-[11px] font-bold text-slate-400">${c.maxed ? 'ГОТОВО' : c.cost}</span>
+            <button ${!c.canBuy ? 'disabled' : ''} class="pixel-btn px-2.5 py-1 rounded text-[11px] font-bold text-amber-300">
+              ${c.maxed ? 'МАКС' : 'СОЗДАТЬ'}
+            </button>
+          </div>
+        `;
+        const btn = div.querySelector('button');
+        if (c.canBuy) {
+          btn.onclick = () => {
+            c.action();
+            updateHUD();
+            renderUpgradeGrid();
+          };
+        }
+        grid.appendChild(div);
+      });
+    }
+
+    function startGame() {
+      audio.init();
+      state.running = true;
+      state.gameOver = false;
+      state.modalOpen = false;
+      state.day = 1;
+      state.isNight = false;
+      state.phaseTimer = state.dayDuration;
+      state.wood = 15;
+      state.stone = 5;
+      state.scrap = 20;
+      state.baseLevel = 1;
+      state.baseMaxHp = 200;
+      state.baseHp = 200;
+      state.wallLevel = 1;
+      state.wallMaxHp = 120;
+      state.wallHp = 120;
+      state.turretLevel = 0;
+      state.workersCount = 0;
+
+      initWorldEntities();
+      updateHUD();
+
+      document.getElementById('overlayModal').classList.add('hidden');
+      document.getElementById('overlayModal').classList.remove('flex');
+    }
+
+    // =========================================================================
+    // 8. INPUT LISTENERS & MAIN LOOP
+    // =========================================================================
+    window.addEventListener('keydown', e => {
+      keys[e.code] = true;
+      if (!state.running || state.gameOver) return;
+
+      if (e.code === 'Escape') {
+        if (state.modalOpen) closeBaseModal();
+        closeCoopModal();
+        return;
+      }
+      if (state.modalOpen) return;
+
+      if (e.code === 'KeyE') interactAction();
+      if (e.code === 'KeyF') eatCookedFish();
+      if (e.code === 'KeyR') startReload();
+      if (e.code === 'KeyG') throwGrenade();
+      if (e.code >= 'Digit1' && e.code <= 'Digit5') {
+        const idx = parseInt(e.code.replace('Digit', ''), 10) - 1;
+        if (state.weapons[idx] && state.weapons[idx].unlocked) {
+          state.player.weaponIdx = idx;
+          state.player.reloading = false;
+          updateHUD();
+        }
+      }
+    });
+
+    window.addEventListener('keyup', e => {
+      keys[e.code] = false;
+    });
+
+    canvas.addEventListener('mousemove', e => {
+      const rect = canvas.getBoundingClientRect();
+      mouse.x = e.clientX - rect.left;
+      mouse.y = e.clientY - rect.top;
+    });
+
+    canvas.addEventListener('mousedown', e => {
+      audio.init();
+      if (e.button === 0) mouse.down = true;
+      if (e.button === 2 && state.running && !state.modalOpen) throwGrenade();
+    });
+
+    window.addEventListener('mouseup', e => {
+      if (e.button === 0) mouse.down = false;
+    });
+
+    canvas.addEventListener('contextmenu', e => e.preventDefault());
+
+    document.getElementById('baseMenuBtn').addEventListener('click', () => {
+      if (state.running && !state.gameOver) {
+        state.modalOpen ? closeBaseModal() : openBaseModal();
+      }
+    });
+
+    document.getElementById('muteBtn').addEventListener('click', () => {
+      audio.init();
+      audio.muted = !audio.muted;
+      if (audio.ambienceGain && audio.ctx) {
+        audio.ambienceGain.gain.setTargetAtTime(audio.muted ? 0 : 0.032, audio.ctx.currentTime, 0.05);
+      }
+      document.getElementById('muteBtn').textContent = audio.muted ? 'ЗВУК: ВЫКЛ' : 'ЗВУК: ВКЛ';
+    });
+
+    let lastTime = performance.now();
+    function gameLoop(now) {
+      const dt = Math.min(0.05, (now - lastTime) / 1000);
+      lastTime = now;
+
+      update(dt);
+      render();
+      requestAnimationFrame(gameLoop);
+    }
+
+    initWorldEntities();
+    updateHUD();
+    requestAnimationFrame(gameLoop);
+
+    // =========================================================================
+    // 9. REAL-TIME MULTIPLAYER CO-OP SYNC
+    // =========================================================================
+    let db = null;
+    let auth = null;
+    let currentUser = null;
+    let currentRoomId = Math.random().toString(36).substring(2, 7).toUpperCase();
+    let unsubPlayers = null;
+    let unsubWorld = null;
+    let syncInterval = null;
+    let fbMod = null;
+
+    const appId = typeof __app_id !== 'undefined' ? __app_id : 'last-frontier-2d';
+    document.getElementById('roomCodeDisplay').value = currentRoomId;
+
+    async function initMultiplayer() {
+      try {
+        if (typeof __firebase_config === 'undefined') {
+          document.getElementById('coopStatusText').textContent = 'Локальный режим';
+          return;
+        }
+        const [appMod, authMod, fsMod] = await Promise.all([
+          import("https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js"),
+          import("https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js"),
+          import("https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js")
+        ]);
+        fbMod = fsMod;
+        const firebaseConfig = JSON.parse(__firebase_config);
+        const app = appMod.initializeApp(firebaseConfig);
+        auth = authMod.getAuth(app);
+        db = fsMod.getFirestore(app);
+
+        if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+          await authMod.signInWithCustomToken(auth, __initial_auth_token);
+        } else {
+          await authMod.signInAnonymously(auth);
+        }
+        currentUser = auth.currentUser;
+        if (currentUser) {
+          connectToRoom(currentRoomId);
+        }
+      } catch (err) {
+        document.getElementById('coopStatusText').textContent = 'Офлайн-режим';
+      }
+    }
+
+    function connectToRoom(roomId) {
+      if (!db || !currentUser || !fbMod) return;
+      currentRoomId = roomId.trim().toUpperCase();
+      document.getElementById('roomCodeDisplay').value = currentRoomId;
+      document.getElementById('coopStatusText').textContent = `В комнате: ${currentRoomId}`;
+
+      if (unsubPlayers) unsubPlayers();
+      if (unsubWorld) unsubWorld();
+      if (syncInterval) clearInterval(syncInterval);
+
+      state.remotePlayers = {};
+
+      const playersCol = fbMod.collection(db, 'artifacts', appId, 'public', 'data', `room_${currentRoomId}_players`);
+      unsubPlayers = fbMod.onSnapshot(playersCol, (snap) => {
+        let count = 1;
+        snap.forEach(docSnap => {
+          if (docSnap.id !== currentUser.uid) {
+            const data = docSnap.data();
+            if (Date.now() - (data.updatedAt || 0) < 12000) {
+              state.remotePlayers[docSnap.id] = data;
+              count++;
+            }
+          }
+        });
+        document.getElementById('coopBadgeCount').textContent = `(${count})`;
+      }, () => {});
+
+      const worldDoc = fbMod.doc(db, 'artifacts', appId, 'public', 'data', `room_${currentRoomId}_world`, 'shared');
+      unsubWorld = fbMod.onSnapshot(worldDoc, (snap) => {
+        if (!snap.exists()) return;
+        const d = snap.data();
+        if (d.sender === currentUser.uid) return;
+        if (typeof d.wood === 'number') state.wood = d.wood;
+        if (typeof d.stone === 'number') state.stone = d.stone;
+        if (typeof d.scrap === 'number') state.scrap = d.scrap;
+        if (typeof d.baseLevel === 'number' && d.baseLevel > state.baseLevel) {
+          state.baseLevel = d.baseLevel;
+          state.baseMaxHp = d.baseMaxHp || state.baseMaxHp;
+          state.baseHp = d.baseHp || state.baseHp;
+        }
+        if (typeof d.wallLevel === 'number' && d.wallLevel > state.wallLevel) {
+          state.wallLevel = d.wallLevel;
+          state.wallMaxHp = d.wallMaxHp || state.wallMaxHp;
+          state.wallHp = d.wallHp || state.wallHp;
+        }
+        updateHUD();
+      }, () => {});
+
+      syncInterval = setInterval(async () => {
+        if (!currentUser || !db || !state.running) return;
+        try {
+          const myRef = fbMod.doc(db, 'artifacts', appId, 'public', 'data', `room_${currentRoomId}_players`, currentUser.uid);
+          await fbMod.setDoc(myRef, {
+            x: Math.round(state.player.x),
+            y: Math.round(state.player.y),
+            facing: state.player.facing,
+            updatedAt: Date.now()
+          });
+
+          await fbMod.setDoc(worldDoc, {
+            sender: currentUser.uid,
+            wood: state.wood,
+            stone: state.stone,
+            scrap: state.scrap,
+            baseLevel: state.baseLevel,
+            baseMaxHp: state.baseMaxHp,
+            baseHp: state.baseHp,
+            wallLevel: state.wallLevel,
+            wallMaxHp: state.wallMaxHp,
+            wallHp: state.wallHp
+          }, { merge: true });
+        } catch (e) {}
+      }, 450);
+    }
+
+    function openCoopModal() {
+      const m = document.getElementById('coopModal');
+      m.classList.remove('hidden');
+      m.classList.add('flex');
+    }
+
+    function closeCoopModal() {
+      const m = document.getElementById('coopModal');
+      m.classList.add('hidden');
+      m.classList.remove('flex');
+    }
+
+    function copyRoomCode() {
+      const inp = document.getElementById('roomCodeDisplay');
+      inp.select();
+      document.execCommand('copy');
+      const st = document.getElementById('copyStatusText');
+      st.classList.remove('hidden');
+      setTimeout(() => st.classList.add('hidden'), 2000);
+    }
+
+    function joinCoopRoom() {
+      const val = document.getElementById('joinRoomInput').value.trim().toUpperCase();
+      if (val.length >= 3) {
+        connectToRoom(val);
+        closeCoopModal();
+        addFloatingText(state.player.x, WORLD.groundY - 34, `КОМНАТА ${val}`, '#4ade80');
+      }
+    }
+
+    window.startGame = startGame;
+    window.closeBaseModal = closeBaseModal;
+    window.openCoopModal = openCoopModal;
+    window.closeCoopModal = closeCoopModal;
+    window.copyRoomCode = copyRoomCode;
+    window.joinCoopRoom = joinCoopRoom;
+
+    initMultiplayer();
+  </script>
+</body>
+</html>
